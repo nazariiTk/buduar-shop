@@ -4,47 +4,87 @@ import { supabase } from '../../lib/supabase';
 
 export default function ProtectedRoute({ children }) {
   const [session, setSession] = useState(undefined);
-  const [isAdmin, setIsAdmin] = useState(undefined);
+  const [adminCheck, setAdminCheck] = useState({ userId: null, isAdmin: false });
 
   useEffect(() => {
-    supabase.auth.getSession().then(async ({ data }) => {
-      setSession(data.session);
-      if (data.session) {
-        const { data: admin, error } = await supabase.rpc('is_sync_admin');
-        setIsAdmin(!error && admin === true);
-      } else {
-        setIsAdmin(false);
+    let active = true;
+
+    supabase.auth.getSession().then(
+      ({ data }) => {
+        if (active) setSession(data.session ?? null);
+      },
+      () => {
+        if (active) setSession(null);
       }
+    );
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (active) setSession(nextSession ?? null);
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      setSession(session);
-      if (session) {
-        const { data: admin, error } = await supabase.rpc('is_sync_admin');
-        setIsAdmin(!error && admin === true);
-      } else {
-        setIsAdmin(false);
-      }
-    });
-
-    return () => subscription.unsubscribe();
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
-  if (session === undefined || isAdmin === undefined) return null;
+  const userId = session?.user?.id ?? null;
+
+  useEffect(() => {
+    if (!userId) return;
+
+    let active = true;
+
+    supabase.rpc('is_sync_admin').then(
+      ({ data, error }) => {
+        if (active) {
+          setAdminCheck({ userId, isAdmin: !error && data === true });
+        }
+      },
+      () => {
+        if (active) {
+          setAdminCheck({ userId, isAdmin: false });
+        }
+      }
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  const isCheckingAdmin = Boolean(userId) && adminCheck.userId !== userId;
+  const isAdmin = userId ? adminCheck.isAdmin : false;
+
+  if (session === undefined || isCheckingAdmin) {
+    return (
+      <div className="min-h-screen bg-background text-text-light flex items-center justify-center p-6">
+        <p className="text-sm font-serif tracking-wider uppercase animate-pulse">
+          Перевірка доступу...
+        </p>
+      </div>
+    );
+  }
 
   if (!session) return <Navigate to="/admin/login" replace />;
 
   if (!isAdmin) {
     return (
-      <div className="p-10 text-center">
-        <h1 className="text-2xl font-bold text-red-600 mb-4">Доступ заборонено</h1>
-        <p>Цей обліковий запис не має прав адміністратора.</p>
-        <button 
-          onClick={() => supabase.auth.signOut()}
-          className="mt-4 px-4 py-2 bg-black text-white rounded"
-        >
-          Вийти
-        </button>
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <div className="bg-surface border border-border/40 rounded-lg p-8 max-w-md w-full text-center shadow-sm">
+          <h1 className="text-2xl font-serif font-bold text-danger mb-3">
+            Доступ заборонено
+          </h1>
+          <p className="text-text-light text-sm mb-6">
+            Цей обліковий запис не має прав адміністратора.
+          </p>
+          <button
+            onClick={() => supabase.auth.signOut()}
+            className="px-6 py-2.5 bg-primary text-on-primary hover:bg-primary-hover rounded text-sm font-medium transition-colors"
+          >
+            Вийти
+          </button>
+        </div>
       </div>
     );
   }
