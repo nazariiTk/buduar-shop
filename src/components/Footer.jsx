@@ -8,9 +8,13 @@ export default function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 text-center md:text-left">
 
           <div>
-            <h3 className="text-2xl font-serif tracking-widest uppercase text-border mb-4">БУДУАР</h3>
-            <p className="text-sm opacity-85 mb-2">Бутик вишуканої білизни та домашнього одягу</p>
-            <p className="text-sm opacity-80">м. Трускавець</p>
+            <img
+              src="/brand/logo-full.png"
+              alt="БУДУАР"
+              className="h-14 w-auto mx-auto md:mx-0 mb-4 select-none"
+            />
+            <p className="text-sm opacity-90 mb-2">Розкішна білизна, що підкреслить вашу винятковість!</p>
+            <p className="text-sm opacity-75">м. Трускавець</p>
           </div>
 
           <div>

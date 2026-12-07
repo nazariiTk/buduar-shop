@@ -127,8 +127,8 @@ export default function Home() {
             "@type": "Organization",
             "name": "БУДУАР",
             "url": typeof window !== 'undefined' ? window.location.origin : '',
-            "logo": `${typeof window !== 'undefined' ? window.location.origin : ''}/logo.png`,
-            "description": "Бутик розкішної білизни у Трускавці",
+            "logo": `${typeof window !== 'undefined' ? window.location.origin : ''}/brand/logo-full.png`,
+            "description": "Розкішна білизна, що підкреслить вашу винятковість! Бутик білизни у Трускавці.",
             "address": {
               "@type": "PostalAddress",
               "addressLocality": "Трускавець",
@@ -138,24 +138,30 @@ export default function Home() {
         </script>
       </Helmet>
       {/* Hero Section */}
-      <section className="py-8 md:py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-        <div className="bg-surface border border-border/40 relative overflow-hidden px-6 py-20 md:py-28 lg:py-36 flex flex-col items-center text-center">
-          <BoudoirOrnament variant="corner" className="w-16 h-16 text-border/70 absolute top-4 left-4 pointer-events-none" />
-          <BoudoirOrnament variant="corner" className="w-16 h-16 text-border/70 absolute top-4 right-4 -scale-x-100 pointer-events-none" />
-          <BoudoirOrnament variant="corner" className="w-16 h-16 text-border/70 absolute bottom-4 left-4 -scale-y-100 pointer-events-none" />
-          <BoudoirOrnament variant="corner" className="w-16 h-16 text-border/70 absolute bottom-4 right-4 -scale-x-100 -scale-y-100 pointer-events-none" />
+      <section className="py-6 md:py-8 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        <div className="bg-surface border border-border/40 relative overflow-hidden px-5 py-10 md:py-14 lg:py-16 flex flex-col items-center text-center">
+          <BoudoirOrnament variant="corner" className="w-12 h-12 md:w-16 md:h-16 text-border/70 absolute top-3 left-3 md:top-4 md:left-4 pointer-events-none" />
+          <BoudoirOrnament variant="corner" className="w-12 h-12 md:w-16 md:h-16 text-border/70 absolute top-3 right-3 md:top-4 md:right-4 -scale-x-100 pointer-events-none" />
+          <BoudoirOrnament variant="corner" className="w-12 h-12 md:w-16 md:h-16 text-border/70 absolute bottom-3 left-3 md:bottom-4 md:left-4 -scale-y-100 pointer-events-none" />
+          <BoudoirOrnament variant="corner" className="w-12 h-12 md:w-16 md:h-16 text-border/70 absolute bottom-3 right-3 md:bottom-4 md:right-4 -scale-x-100 -scale-y-100 pointer-events-none" />
 
-          <div className="max-w-3xl mx-auto border border-border/30 rounded-t-full px-6 sm:px-14 pt-14 pb-12 bg-background/60">
-            <p className="text-xs uppercase tracking-[0.3em] text-text-light mb-4 font-serif">
-              Бутик вишуканої білизни • Est. XIX
+          <div className="max-w-3xl mx-auto border border-border/35 rounded-t-full px-6 sm:px-14 pt-10 sm:pt-12 pb-10 bg-background/70">
+            <img
+              src="/brand/logo-full.png"
+              alt="БУДУАР"
+              className="w-52 sm:w-64 md:w-72 h-auto mx-auto mb-3 select-none"
+            />
+            <p className="text-xs sm:text-sm uppercase tracking-[0.35em] text-text-light mb-4 font-serif">
+              м. Трускавець
             </p>
-            <BoudoirOrnament variant="divider" className="w-44 mx-auto mb-6 text-border" />
+            <BoudoirOrnament variant="divider" className="w-40 mx-auto mb-5 text-border" />
 
-            <h1 className="text-4xl md:text-6xl font-serif text-text mb-6 leading-tight">
-              Витончене <span className="italic font-normal text-primary">мистецтво</span> спокуси
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-serif text-text mb-4 leading-tight">
+              Розкішна білизна, що підкреслить{' '}
+              <span className="italic font-normal text-primary">вашу винятковість!</span>
             </h1>
-            <p className="text-lg md:text-xl text-text-light max-w-2xl mx-auto mb-10 leading-relaxed">
-              Створено для вашого комфорту та впевненості. Відкрийте для себе колекцію ексклюзивних піжам, білизни та купальників у атмосфері французького будуару.
+            <p className="text-base sm:text-lg text-text-light max-w-xl mx-auto mb-8 leading-relaxed">
+              Колекція вишуканої білизни, домашнього одягу, піжам та купальників із мережі бутиків «Будуар».
             </p>
             <Link
               to="/catalog"
@@ -171,6 +177,12 @@ export default function Home() {
       <section className="py-16 md:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-10">
+            <img
+              src="/brand/crown.png"
+              alt=""
+              aria-hidden="true"
+              className="h-7 w-auto mx-auto mb-3 opacity-90 select-none"
+            />
             <h2 className="text-3xl md:text-4xl font-serif text-text">Популярні моделі</h2>
             <BoudoirOrnament variant="divider" className="w-36 mx-auto mt-3 text-border" />
           </div>

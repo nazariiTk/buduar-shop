@@ -1,28 +1,28 @@
 @import "tailwindcss";
 
 @theme {
-  /* Канонічна палітра «Французький будуар XIX століття» */
-  --color-ivory: #F6F0E6;
-  --color-dusty-rose: #D9B8B0;
-  --color-burgundy: #6B1F2A;
-  --color-antique-gold: #B8975A;
-  --color-graphite: #2B2625;
+  /* Фірмова палітра «Будуар» за бренд-банером (білий / теплий крем / антична бронза #B18F6C) */
+  --color-ivory: #FAF8F4;
+  --color-dusty-rose: #D8C3A8;
+  --color-burgundy: #7C5D3B;
+  --color-antique-gold: #B18F6C;
+  --color-graphite: #352B23;
 
   /* Семантичні токени (контраст тексту перевірено за WCAG AA >= 4.5:1) */
-  --color-background: #F6F0E6;
-  --color-surface: #FAF6EF;
-  --color-surface-muted: #EFE6D8;
-  --color-text: #2B2625;
-  --color-text-light: #5C524F;
-  --color-primary: #6B1F2A;
-  --color-primary-hover: #561821;
-  --color-primary-light: #EADCD9;
-  --color-on-primary: #F6F0E6;
-  --color-secondary: #D9B8B0;
-  --color-border: #B8975A;
+  --color-background: #FAF8F4;
+  --color-surface: #FFFFFF;
+  --color-surface-muted: #F2ECE2;
+  --color-text: #352B23;
+  --color-text-light: #6B5B4E;
+  --color-primary: #7C5D3B;
+  --color-primary-hover: #654B2E;
+  --color-primary-light: #F3EADF;
+  --color-on-primary: #FAF8F4;
+  --color-secondary: #D8C3A8;
+  --color-border: #B18F6C;
   --color-success: #2E5A36;
-  --color-danger: #6B1F2A;
-  --color-overlay: rgb(43 38 37 / 0.45);
+  --color-danger: #9B2C2C;
+  --color-overlay: rgb(53 43 35 / 0.45);
 
   /* Типографіка */
   --font-serif: "Cormorant Garamond", Georgia, serif;

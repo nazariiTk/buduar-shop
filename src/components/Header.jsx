@@ -51,9 +51,14 @@ export default function Header() {
           <div className="flex-shrink-0 flex items-center">
             <Link
               to="/"
-              className="text-3xl font-serif text-text hover:text-primary transition-colors tracking-widest font-bold z-50 relative focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              aria-label="БУДУАР — на головну"
+              className="flex items-center z-50 relative focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
             >
-              БУДУАР
+              <img
+                src="/brand/logo-wordmark.png"
+                alt="БУДУАР"
+                className="h-8 sm:h-9 w-auto object-contain"
+              />
             </Link>
           </div>
 
