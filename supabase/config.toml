@@ -1,0 +1,14 @@
+[functions.parse-product]
+verify_jwt = true
+
+[functions.create-order]
+verify_jwt = false
+
+[functions.monobank-webhook]
+verify_jwt = false
+
+[functions.nova-poshta]
+verify_jwt = false
+
+[functions.sitemap]
+verify_jwt = false

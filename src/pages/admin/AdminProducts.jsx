@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Loader2, Check, Search, X } from 'lucide-react';
-import { uploadProductImage } from '../../services/storage.service';
+import { uploadProductImage, buildSafeImagePath, ALLOWED_IMAGE_ACCEPT } from '../../services/storage.service';
 import useAiMetricsStore from '../../store/useAiMetricsStore';
 import { getName, formatPrice } from '../../utils/format';
 
@@ -414,8 +414,7 @@ ${variantsText}
       let uploadedPhotos = [];
       if (selectedPhotos && selectedPhotos.length > 0) {
         const photoPromises = selectedPhotos.map(async (file, index) => {
-          const ext = file.name.split('.').pop();
-          const path = `${targetProductId}/${Date.now()}_${index}.${ext}`;
+          const path = buildSafeImagePath(targetProductId, file);
           const url = await uploadProductImage(file, path);
           uploadedPaths.push(path);
           return {
@@ -1019,7 +1018,7 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
                   onClick={() => fileInputRef.current.click()}
                   className="w-20 h-20 border-2 border-dashed border-border/40 rounded flex items-center justify-center text-text-light hover:border-primary hover:text-primary transition-colors text-xl"
                 >+</button>
-                <input type="file" multiple accept="image/*" className="hidden" ref={fileInputRef} onChange={handlePhotoSelect} />
+                <input type="file" multiple accept={ALLOWED_IMAGE_ACCEPT} className="hidden" ref={fileInputRef} onChange={handlePhotoSelect} />
               </div>
             </div>
           </div>

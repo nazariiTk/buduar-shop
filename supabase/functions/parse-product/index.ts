@@ -1,12 +1,16 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { getCorsHeaders } from '../_shared/cors.ts'
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+const MAX_PROMPT_LENGTH = 20000
+
+interface GroqErrorPayload {
+  error?: string | { message?: string }
 }
 
-serve(async (req) => {
+serve(async (req: Request): Promise<Response> => {
+  const corsHeaders = getCorsHeaders(req)
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
@@ -37,10 +41,24 @@ serve(async (req) => {
       })
     }
 
-    let promptText: string
+    // Strictly require administrator privileges (prevent buyers from abusing Groq API quota)
+    const { data: isAdmin, error: adminErr } = await supabaseClient.rpc('is_sync_admin')
+    if (adminErr || isAdmin !== true) {
+      return new Response(JSON.stringify({ error: 'Forbidden' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 403,
+      })
+    }
+
+    let promptText = ''
     try {
-      const body = await req.json()
-      promptText = typeof body?.promptText === 'string' ? body.promptText.trim() : ''
+      const body: unknown = await req.json()
+      if (body && typeof body === 'object' && 'promptText' in body) {
+        const raw = (body as { promptText?: unknown }).promptText
+        if (typeof raw === 'string') {
+          promptText = raw.trim()
+        }
+      }
     } catch {
       return new Response(JSON.stringify({ error: 'Request body must be valid JSON' }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -55,9 +73,20 @@ serve(async (req) => {
       })
     }
 
-    const GROQ_API_KEY = Deno.env.get('GROQ_API_KEY')
-    if (!GROQ_API_KEY) {
-      throw new Error('GROQ_API_KEY is not configured on the server')
+    if (promptText.length > MAX_PROMPT_LENGTH) {
+      return new Response(JSON.stringify({ error: 'promptText exceeds maximum allowed length' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 400,
+      })
+    }
+
+    const groqApiKey = Deno.env.get('GROQ_API_KEY')
+    if (!groqApiKey) {
+      console.error('GROQ_API_KEY is not configured on the server')
+      return new Response(JSON.stringify({ error: { code: 'PARSER_CONFIG_ERROR', message: 'Сервіс тимчасово недоступний' } }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 500,
+      })
     }
     const groqModel = Deno.env.get('GROQ_MODEL') ?? 'openai/gpt-oss-120b'
 
@@ -65,7 +94,7 @@ serve(async (req) => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${GROQ_API_KEY}`,
+        'Authorization': `Bearer ${groqApiKey}`,
       },
       body: JSON.stringify({
         model: groqModel,
@@ -78,12 +107,13 @@ serve(async (req) => {
     const responseText = await response.text()
     let data: Record<string, unknown>
     try {
-      data = JSON.parse(responseText)
+      const parsed: unknown = JSON.parse(responseText)
+      data = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {}
     } catch {
-      data = { error: responseText || 'Groq returned an empty response' }
+      console.error('Groq returned non-JSON response:', response.status)
+      data = { error: 'Invalid upstream response' }
     }
 
-    // Pass rate limits headers back to client
     const headers = new Headers({
       ...corsHeaders,
       'Content-Type': 'application/json',
@@ -96,12 +126,12 @@ serve(async (req) => {
     })
 
     if (!response.ok) {
+      const errData = data as GroqErrorPayload
+      console.error('Groq API error:', response.status, errData.error)
       return new Response(JSON.stringify({
         error: {
           code: 'GROQ_API_ERROR',
-          message: typeof data.error === 'string'
-            ? data.error
-            : (data.error as { message?: string } | undefined)?.message || 'Groq API request failed',
+          message: 'Помилка зовнішнього AI-сервісу',
           providerStatus: response.status,
         },
       }), {
@@ -114,9 +144,9 @@ serve(async (req) => {
       status: 200,
       headers,
     })
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unexpected parser error'
-    return new Response(JSON.stringify({ error: { code: 'PARSER_ERROR', message } }), {
+  } catch (error: unknown) {
+    console.error('Unexpected parse-product error:', error)
+    return new Response(JSON.stringify({ error: { code: 'PARSER_ERROR', message: 'Помилка сервера' } }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       status: 500,
     })

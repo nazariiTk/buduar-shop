@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
-import { uploadProductImage, deleteProductImage } from '../../services/storage.service';
+import { uploadProductImage, deleteProductImage, buildSafeImagePath, ALLOWED_IMAGE_ACCEPT } from '../../services/storage.service';
 import { Loader2, Edit, Image as ImageIcon, X, Plus, Trash2, Star, Layers, Percent } from 'lucide-react';
 import {
   getName,
@@ -200,8 +200,7 @@ export default function AdminCatalog() {
         const file = files[i];
         const isFirstNew = i === 0 && !hasMain && photoGroup.product_photos.length === 0;
 
-        const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, '');
-        const path = `${photoGroup.id}/${Date.now()}_${safeName}`;
+        const path = buildSafeImagePath(photoGroup.id, file);
         const url = await uploadProductImage(file, path);
         const { data, error } = await supabase
           .from('product_photos')
@@ -665,7 +664,7 @@ export default function AdminCatalog() {
                   <input 
                     type="file" 
                     multiple 
-                    accept="image/*" 
+                    accept={ALLOWED_IMAGE_ACCEPT} 
                     className="hidden" 
                     ref={fileInputRef}
                     onChange={handleUploadPhotos}
