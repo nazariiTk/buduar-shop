@@ -4,7 +4,7 @@ import { Helmet } from 'react-helmet-async';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useCartStore } from '../store/useCartStore';
-import { formatPrice } from '../utils/format';
+import { formatPrice, getActiveDiscountPercent, getDiscountedPrice, formatDiscountEndDate } from '../utils/format';
 
 export default function ProductPage() {
   const { slug } = useParams();
@@ -106,11 +106,17 @@ export default function ProductPage() {
     const selectedVariant = selectedVariants[0];
     if (!product || !selectedVariant) return;
     
+    const basePrice = selectedVariant.product_view?.[0]?.price || 0;
+    const activeDiscount = getActiveDiscountPercent(product);
+    const finalPrice = getDiscountedPrice(basePrice, activeDiscount);
+
     const itemToAdd = {
       id: selectedVariant.article_id,
       name: product.name,
       category: product.category,
-      price: selectedVariant.product_view?.[0]?.price || 0,
+      price: finalPrice,
+      originalPrice: activeDiscount > 0 ? basePrice : null,
+      discountPercent: activeDiscount > 0 ? activeDiscount : 0,
       image: photos.length > 0 ? photos[0].url : null,
       color: selectedColor,
       size: selectedSize,
@@ -163,6 +169,8 @@ export default function ProductPage() {
   const displayPrice = selectedVariant?.product_view?.[0]?.price 
     || variants[0]?.product_view?.[0]?.price 
     || 0;
+  const activeDiscount = getActiveDiscountPercent(product);
+  const finalDisplayPrice = getDiscountedPrice(displayPrice, activeDiscount);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -189,7 +197,7 @@ export default function ProductPage() {
                 "@type": "Offer",
                 "url": typeof window !== 'undefined' ? window.location.href : '',
                 "priceCurrency": "UAH",
-                "price": displayPrice || 0,
+                "price": finalDisplayPrice || 0,
                 "availability": "https://schema.org/InStock",
                 "itemCondition": "https://schema.org/NewCondition"
               }
@@ -270,7 +278,24 @@ export default function ProductPage() {
         <div className="w-full md:w-2/5 flex flex-col">
           <p className="text-sm text-text-light uppercase tracking-wider mb-2">{product.category}</p>
           <h1 className="text-4xl font-serif text-text mb-4">{product.name}</h1>
-          <p className="text-3xl font-serif text-primary font-medium mb-8">{formatPrice(displayPrice)}</p>
+          <div className="mb-8">
+            <div className="flex items-baseline gap-3 flex-wrap">
+              <p className="text-3xl font-serif text-primary font-medium">{formatPrice(finalDisplayPrice)}</p>
+              {activeDiscount > 0 && (
+                <>
+                  <p className="text-xl font-serif text-text-light line-through">{formatPrice(displayPrice)}</p>
+                  <span className="bg-primary text-on-primary text-xs font-serif font-semibold tracking-wider px-2.5 py-1">
+                    -{activeDiscount}%
+                  </span>
+                </>
+              )}
+            </div>
+            {activeDiscount > 0 && product.discount_ends_at && (
+              <p className="text-sm text-text-light mt-2">
+                Акція діє до {formatDiscountEndDate(product.discount_ends_at)} включно
+              </p>
+            )}
+          </div>
           
           <hr className="border-border/30 mb-8" />
 

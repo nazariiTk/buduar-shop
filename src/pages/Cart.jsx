@@ -86,9 +86,16 @@ export default function Cart() {
                         </p>
                       )}
                     </div>
-                    <p className="font-serif text-lg text-primary font-medium mt-1 sm:mt-0 whitespace-nowrap">
-                      {formatPrice(item.price * item.quantity)}
-                    </p>
+                    <div className="text-right mt-1 sm:mt-0 whitespace-nowrap">
+                      {item.originalPrice > item.price && (
+                        <p className="font-serif text-xs text-text-light line-through">
+                          {formatPrice(item.originalPrice * item.quantity)}
+                        </p>
+                      )}
+                      <p className="font-serif text-lg text-primary font-medium">
+                        {formatPrice(item.price * item.quantity)}
+                      </p>
+                    </div>
                   </div>
 
                   <div className="mt-4 pt-2 flex items-center justify-between">

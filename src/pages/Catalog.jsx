@@ -6,7 +6,7 @@ import ProductCard from '../components/ProductCard';
 import FilterSidebar from '../components/FilterSidebar';
 import BoudoirOrnament from '../components/BoudoirOrnament';
 import { supabase } from '../lib/supabase';
-import { getName } from '../utils/format';
+import { getName, getActiveDiscountPercent } from '../utils/format';
 
 const PAGE_SIZE = 24;
 
@@ -33,6 +33,7 @@ export default function Catalog() {
   const [selectedColors, setSelectedColors] = useState(new Set());
   const [selectedBrands, setSelectedBrands] = useState(new Set());
   const [priceRange, setPriceRange] = useState({ min: '', max: '' });
+  const [onlyDiscounted, setOnlyDiscounted] = useState(false);
 
   const applyCategoryChange = (nextCategory) => {
     setSelectedCategory(nextCategory);
@@ -162,6 +163,14 @@ export default function Catalog() {
           query = query.in('brand_id', [...selectedBrands]);
         }
 
+        // Тільки зі знижкою (непрострочені)
+        if (onlyDiscounted) {
+          const nowIso = new Date().toISOString();
+          query = query
+            .gt('discount_percent', 0)
+            .or(`discount_ends_at.is.null,discount_ends_at.gt.${nowIso}`);
+        }
+
         // Ціни — через product_view та product_skus
         if (priceRange.min || priceRange.max) {
           let priceQuery = supabase.from('product_view').select('article_id');
@@ -235,17 +244,19 @@ export default function Catalog() {
         // }
 
         // Map prices and photos back to products
-        const productsWithPrice = catalogData.map(p => {
-          const mainSku = p.product_skus?.find(s => s.is_main) || p.product_skus?.[0];
-          const mainArticleId = mainSku?.article_id;
-          const mainPhoto = p.product_photos?.find(photo => photo.is_main)?.url || p.product_photos?.[0]?.url || null;
+        const productsWithPrice = catalogData
+          .map(p => {
+            const mainSku = p.product_skus?.find(s => s.is_main) || p.product_skus?.[0];
+            const mainArticleId = mainSku?.article_id;
+            const mainPhoto = p.product_photos?.find(photo => photo.is_main)?.url || p.product_photos?.[0]?.url || null;
 
-          return {
-            ...p,
-            price: priceMap[mainArticleId] || 0,
-            main_photo_url: mainPhoto
-          };
-        });
+            return {
+              ...p,
+              price: priceMap[mainArticleId] || 0,
+              main_photo_url: mainPhoto
+            };
+          })
+          .filter(p => !onlyDiscounted || getActiveDiscountPercent(p) > 0);
 
         setProducts(productsWithPrice);
 
@@ -257,7 +268,7 @@ export default function Catalog() {
     }
 
     fetchProducts();
-  }, [selectedCategory, categoriesLoading, categories, page, searchQuery, selectedSizes, selectedColors, selectedBrands, priceRange]);
+  }, [selectedCategory, categoriesLoading, categories, page, searchQuery, selectedSizes, selectedColors, selectedBrands, priceRange, onlyDiscounted]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -328,20 +339,36 @@ export default function Catalog() {
             </button>
           </div>
 
-          {/* Активний фільтр — показуємо що обрано */}
-          {selectedCategory && !searchQuery && (
-            <div className="flex items-center gap-3 mb-5">
-              <span className="text-sm font-serif tracking-wide text-text">
-                {getName(categories.find(c => c.slug === selectedCategory))}
-              </span>
-              <button
-                onClick={() => applyCategoryChange(null)}
-                className="text-xs text-text-light hover:text-primary focus-visible:outline-none focus-visible:text-primary transition-colors"
-              >
-                ✕ Скинути
-              </button>
+          {/* Активний фільтр + фільтр знижок */}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <div className="flex items-center gap-3">
+              {selectedCategory && !searchQuery && (
+                <>
+                  <span className="text-sm font-serif tracking-wide text-text">
+                    {getName(categories.find(c => c.slug === selectedCategory))}
+                  </span>
+                  <button
+                    onClick={() => applyCategoryChange(null)}
+                    className="text-xs text-text-light hover:text-primary focus-visible:outline-none focus-visible:text-primary transition-colors"
+                  >
+                    ✕ Скинути
+                  </button>
+                </>
+              )}
             </div>
-          )}
+            <label className="inline-flex items-center gap-2 text-sm text-text cursor-pointer select-none px-3 py-1.5 bg-surface border border-border/40 hover:border-primary transition-colors">
+              <input
+                type="checkbox"
+                checked={onlyDiscounted}
+                onChange={(e) => {
+                  setOnlyDiscounted(e.target.checked);
+                  setPage(0);
+                }}
+                className="h-4 w-4 accent-primary"
+              />
+              <span>Тільки зі знижкою</span>
+            </label>
+          </div>
 
         {loading ? (
           <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-8">

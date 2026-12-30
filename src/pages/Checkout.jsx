@@ -610,9 +610,16 @@ export default function Checkout() {
                       <h3 className="font-serif text-sm text-text leading-snug line-clamp-2">
                         {item.name}
                       </h3>
-                      <p className="font-serif text-sm text-primary font-medium whitespace-nowrap">
-                        {formatPrice(item.price * item.quantity)}
-                      </p>
+                      <div className="text-right whitespace-nowrap">
+                        {item.originalPrice > item.price && (
+                          <p className="font-serif text-[11px] text-text-light line-through">
+                            {formatPrice(item.originalPrice * item.quantity)}
+                          </p>
+                        )}
+                        <p className="font-serif text-sm text-primary font-medium">
+                          {formatPrice(item.price * item.quantity)}
+                        </p>
+                      </div>
                     </div>
                     {(item.color || item.size) && (
                       <p className="text-xs text-text-light mt-1">

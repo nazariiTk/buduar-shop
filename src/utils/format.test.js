@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { getName, formatPrice } from './format';
+import {
+  getName,
+  formatPrice,
+  getActiveDiscountPercent,
+  isDiscountExpired,
+  getDiscountedPrice,
+  endOfLocalDayIso,
+} from './format';
 
 describe('getName', () => {
   it('returns name when present', () => {
@@ -55,5 +62,57 @@ describe('formatPrice', () => {
     expect(formatPrice(Infinity)).toBe('0 ₴');
     expect(formatPrice('invalid')).toBe('0 ₴');
     expect(formatPrice('')).toBe('0 ₴');
+  });
+});
+
+describe('discount helpers', () => {
+  const now = new Date('2026-12-10T12:00:00.000Z');
+
+  it('returns 0 when discount is missing, zero, or expired', () => {
+    expect(getActiveDiscountPercent(null, now)).toBe(0);
+    expect(getActiveDiscountPercent({ discount_percent: 0 }, now)).toBe(0);
+    expect(
+      getActiveDiscountPercent(
+        { discount_percent: 25, discount_ends_at: '2026-12-09T23:59:59.000Z' },
+        now
+      )
+    ).toBe(0);
+    expect(
+      isDiscountExpired(
+        { discount_percent: 25, discount_ends_at: '2026-12-09T23:59:59.000Z' },
+        now
+      )
+    ).toBe(true);
+  });
+
+  it('returns active percent when no expiry or expiry is in the future', () => {
+    expect(
+      getActiveDiscountPercent({ discount_percent: 20, discount_ends_at: null }, now)
+    ).toBe(20);
+    expect(
+      getActiveDiscountPercent(
+        { discount_percent: 15, discount_ends_at: '2026-12-21T21:59:59.000Z' },
+        now
+      )
+    ).toBe(15);
+    expect(getActiveDiscountPercent({ discount_percent: 95 }, now)).toBe(90);
+  });
+
+  it('computes rounded discounted price correctly', () => {
+    expect(getDiscountedPrice(1000, 20)).toBe(800);
+    expect(getDiscountedPrice(1255, 15)).toBe(1067);
+    expect(getDiscountedPrice(1000, 0)).toBe(1000);
+    expect(getDiscountedPrice(0, 20)).toBe(0);
+  });
+
+  it('converts YYYY-MM-DD to end of local day ISO string', () => {
+    const iso = endOfLocalDayIso('2026-12-21');
+    const parsed = new Date(iso);
+    expect(parsed.getFullYear()).toBe(2026);
+    expect(parsed.getMonth()).toBe(11);
+    expect(parsed.getDate()).toBe(21);
+    expect(parsed.getHours()).toBe(23);
+    expect(parsed.getMinutes()).toBe(59);
+    expect(endOfLocalDayIso('')).toBeNull();
   });
 });

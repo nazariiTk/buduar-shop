@@ -1,8 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { uploadProductImage, deleteProductImage } from '../../services/storage.service';
-import { Loader2, Edit, Image as ImageIcon, X, Plus, Trash2, Star, Layers } from 'lucide-react';
-import { getName, formatPrice } from '../../utils/format';
+import { Loader2, Edit, Image as ImageIcon, X, Plus, Trash2, Star, Layers, Percent } from 'lucide-react';
+import {
+  getName,
+  formatPrice,
+  getActiveDiscountPercent,
+  isDiscountExpired,
+  formatDiscountEndDate,
+  toDateInputValue,
+  endOfLocalDayIso,
+} from '../../utils/format';
+import DiscountModal from '../../components/admin/DiscountModal';
 
 export default function AdminCatalog() {
   const [groups, setGroups] = useState([]);
@@ -16,6 +25,8 @@ export default function AdminCatalog() {
   const [editGroup, setEditGroup] = useState(null); // { id, name, description, category_id, is_active }
   const [photoGroup, setPhotoGroup] = useState(null); // The whole group object
   const [variantsGroup, setVariantsGroup] = useState(null);
+  const [discountTarget, setDiscountTarget] = useState(null); // { mode: 'single' | 'bulk', product?, ids? }
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
 
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef(null);
@@ -102,26 +113,76 @@ export default function AdminCatalog() {
 
   const saveEditGroup = async () => {
     setSaving(true);
-    
+    const pct = Math.min(90, Math.max(0, Math.round(Number(editGroup.discount_percent) || 0)));
+    const endsAt = pct > 0 && editGroup.discount_ends_at_date
+      ? endOfLocalDayIso(editGroup.discount_ends_at_date)
+      : null;
+
+    const payload = {
+      name: editGroup.name,
+      description: editGroup.description,
+      category_id: editGroup.category_id || null,
+      keywords: editGroup.keywords || null,
+      is_active: editGroup.is_active,
+      brand_id: editGroup.brand_id || null,
+      gender: editGroup.gender || null,
+      care_instructions: editGroup.care_instructions || null,
+      discount_percent: pct,
+      discount_ends_at: endsAt,
+    };
+
     const { error } = await supabase
       .from('products')
-      .update({
-        name: editGroup.name,
-        description: editGroup.description,
-        category_id: editGroup.category_id || null,
-        keywords: editGroup.keywords || null,
-        is_active: editGroup.is_active,
-        brand_id: editGroup.brand_id || null,
-        gender: editGroup.gender || null,
-        care_instructions: editGroup.care_instructions || null
-      })
+      .update(payload)
       .eq('id', editGroup.id);
 
     if (!error) {
-      setGroups(groups.map(g => g.id === editGroup.id ? { ...g, ...editGroup } : g));
+      setGroups(groups.map(g => g.id === editGroup.id ? { ...g, ...payload } : g));
       setEditGroup(null);
     } else {
       alert("Помилка збереження: " + error.message);
+    }
+    setSaving(false);
+  };
+
+  const toggleSelect = (id) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === groups.length && groups.length > 0) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(groups.map(g => g.id)));
+    }
+  };
+
+  const applyDiscountToIds = async (ids, { discount_percent, discount_ends_at }) => {
+    if (!ids || ids.length === 0) return;
+    setSaving(true);
+    const { error } = await supabase
+      .from('products')
+      .update({ discount_percent, discount_ends_at })
+      .in('id', ids);
+
+    if (error) {
+      alert('Помилка оновлення знижки: ' + error.message);
+    } else {
+      const idSet = new Set(ids);
+      setGroups(prev => prev.map(g => (
+        idSet.has(g.id)
+          ? { ...g, discount_percent, discount_ends_at }
+          : g
+      )));
+      setDiscountTarget(null);
+      if (discountTarget?.mode === 'bulk') {
+        setSelectedIds(new Set());
+      }
     }
     setSaving(false);
   };
@@ -230,33 +291,77 @@ export default function AdminCatalog() {
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
         <h1 className="text-3xl font-serif text-text">Каталог товарів</h1>
       </div>
+
+      {selectedIds.size > 0 && (
+        <div className="mb-4 px-4 py-3 bg-primary-light/60 border border-border/50 rounded-md flex flex-wrap items-center justify-between gap-3">
+          <span className="text-sm font-medium text-text">
+            Обрано товарів: <strong>{selectedIds.size}</strong>
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDiscountTarget({ mode: 'bulk', ids: [...selectedIds] })}
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-primary text-on-primary rounded text-sm font-medium hover:bg-primary-hover disabled:opacity-50 transition-colors"
+            >
+              <Percent className="h-4 w-4" />
+              Призначити знижку
+            </button>
+            <button
+              type="button"
+              onClick={() => applyDiscountToIds([...selectedIds], { discount_percent: 0, discount_ends_at: null })}
+              disabled={saving}
+              className="px-3 py-1.5 border border-danger/40 text-danger bg-surface rounded text-sm font-medium hover:bg-danger/10 disabled:opacity-50 transition-colors"
+            >
+              Прибрати знижку
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="px-3 py-1.5 text-sm text-text-light hover:text-text transition-colors"
+            >
+              Скасувати вибір
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="bg-surface rounded-md shadow-sm border border-border/30 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-border/20 text-text">
             <thead className="bg-surface-muted/60 border-b border-border/30">
               <tr>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-text-light uppercase tracking-wider w-20">Фото</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-text-light uppercase tracking-wider">Назва</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-text-light uppercase tracking-wider">Категорія</th>
-                <th scope="col" className="px-6 py-3 text-center text-xs font-medium text-text-light uppercase tracking-wider">Варіанти</th>
-                <th scope="col" className="px-6 py-3 text-center text-xs font-medium text-text-light uppercase tracking-wider">Статус</th>
-                <th scope="col" className="px-6 py-3 text-right text-xs font-medium text-text-light uppercase tracking-wider">Дії</th>
+                <th scope="col" className="px-4 py-3 w-10">
+                  <input
+                    type="checkbox"
+                    aria-label="Обрати всі товари"
+                    checked={groups.length > 0 && selectedIds.size === groups.length}
+                    onChange={toggleSelectAll}
+                    className="h-4 w-4 rounded border-border/40 accent-[var(--color-primary)] cursor-pointer"
+                  />
+                </th>
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-text-light uppercase tracking-wider w-16">Фото</th>
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-text-light uppercase tracking-wider">Назва</th>
+                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-text-light uppercase tracking-wider">Категорія</th>
+                <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-text-light uppercase tracking-wider">Знижка</th>
+                <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-text-light uppercase tracking-wider">Варіанти</th>
+                <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-text-light uppercase tracking-wider">Статус</th>
+                <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-text-light uppercase tracking-wider">Дії</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/20">
               {loading ? (
                 <tr>
-                  <td colSpan="6" className="px-6 py-12 text-center text-text-light">
+                  <td colSpan="8" className="px-6 py-12 text-center text-text-light">
                     <Loader2 className="animate-spin h-6 w-6 mx-auto text-primary" />
                   </td>
                 </tr>
               ) : groups.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="px-6 py-8 text-center text-text-light font-medium">
+                  <td colSpan="8" className="px-6 py-8 text-center text-text-light font-medium">
                     Товарів не знайдено
                   </td>
                 </tr>
@@ -266,10 +371,21 @@ export default function AdminCatalog() {
                   const catName = getName(categories.find(c => c.id === group.category_id))
                     || getName(categories.find(c => c.slug === group.category))
                     || 'Не вказано';
+                  const activeDiscount = getActiveDiscountPercent(group);
+                  const expired = isDiscountExpired(group);
 
                   return (
-                    <tr key={group.id} className="hover:bg-surface-muted/30 transition-colors">
-                      <td className="px-6 py-4 whitespace-nowrap">
+                    <tr key={group.id} className={`hover:bg-surface-muted/30 transition-colors ${selectedIds.has(group.id) ? 'bg-primary-light/25' : ''}`}>
+                      <td className="px-4 py-4">
+                        <input
+                          type="checkbox"
+                          aria-label={`Обрати ${group.name}`}
+                          checked={selectedIds.has(group.id)}
+                          onChange={() => toggleSelect(group.id)}
+                          className="h-4 w-4 rounded border-border/40 accent-[var(--color-primary)] cursor-pointer"
+                        />
+                      </td>
+                      <td className="px-4 py-4 whitespace-nowrap">
                         <div className="h-12 w-12 rounded-md bg-surface-muted border border-border/30 overflow-hidden flex items-center justify-center">
                           {mainPhoto ? (
                             <img src={mainPhoto} alt="" className="h-full w-full object-cover" />
@@ -278,19 +394,46 @@ export default function AdminCatalog() {
                           )}
                         </div>
                       </td>
-                      <td className="px-6 py-4 max-w-xs md:max-w-md">
+                      <td className="px-4 py-4 max-w-xs md:max-w-md">
                         <div className="text-sm font-medium text-text truncate cursor-help" title={group.name}>{group.name}</div>
                         <div className="text-xs text-text-light">Код: {group.base_article_code || '—'}</div>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="px-4 py-4 whitespace-nowrap">
                         <span className="px-2.5 py-0.5 inline-flex text-xs leading-5 font-semibold rounded-full bg-surface-muted text-text-light border border-border/20">
                           {catName}
                         </span>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-center text-sm text-text-light">
+                      <td className="px-4 py-4 whitespace-nowrap text-center">
+                        <button
+                          type="button"
+                          onClick={() => setDiscountTarget({ mode: 'single', product: group })}
+                          className="inline-flex flex-col items-center gap-0.5 group"
+                          title="Налаштувати знижку"
+                        >
+                          {activeDiscount > 0 ? (
+                            <>
+                              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary text-on-primary group-hover:bg-primary-hover transition-colors">
+                                -{activeDiscount}%
+                              </span>
+                              <span className="text-[11px] text-text-light">
+                                {group.discount_ends_at ? `до ${formatDiscountEndDate(group.discount_ends_at, 'short')}` : 'безстр.'}
+                              </span>
+                            </>
+                          ) : expired ? (
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-surface-muted text-text-light border border-border/30 group-hover:border-primary">
+                              заверш.
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded text-xs text-text-light hover:text-primary hover:bg-surface-muted transition-colors">
+                              + Знижка
+                            </span>
+                          )}
+                        </button>
+                      </td>
+                      <td className="px-4 py-4 whitespace-nowrap text-center text-sm text-text-light">
                         {group.product_skus ? group.product_skus.length : 0}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-center">
+                      <td className="px-4 py-4 whitespace-nowrap text-center">
                         <button
                           onClick={() => toggleActive(group)}
                           className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
@@ -302,10 +445,14 @@ export default function AdminCatalog() {
                           {group.is_active ? 'Активний' : 'Прихований'}
                         </button>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                      <td className="px-4 py-4 whitespace-nowrap text-right text-sm font-medium">
                         <div className="flex justify-end gap-2">
                           <button
-                            onClick={() => setEditGroup({ ...group })}
+                            onClick={() => setEditGroup({
+                              ...group,
+                              discount_percent: group.discount_percent || 0,
+                              discount_ends_at_date: toDateInputValue(group.discount_ends_at),
+                            })}
                             className="text-text-light hover:text-primary p-1.5 border border-border/30 rounded bg-surface hover:bg-surface-muted transition-colors"
                             title="Редагувати"
                           >
@@ -344,15 +491,15 @@ export default function AdminCatalog() {
 
       {/* EDIT MODAL */}
       {editGroup && (
-        <div className="fixed inset-0 bg-overlay z-50 flex items-center justify-center p-4">
-          <div className="bg-surface rounded-md shadow-xl w-full max-w-lg border border-border/30 text-text">
-            <div className="flex justify-between items-center p-4 border-b border-border/20">
+        <div className="fixed inset-0 bg-overlay z-50 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <div className="bg-surface rounded-md shadow-xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden border border-border/30 text-text">
+            <div className="flex justify-between items-center px-4 py-3 sm:px-5 border-b border-border/20 shrink-0">
               <h3 className="text-lg font-serif font-medium text-text">Редагувати товар</h3>
-              <button onClick={() => setEditGroup(null)} className="text-text-light hover:text-text">
+              <button onClick={() => setEditGroup(null)} className="text-text-light hover:text-text p-1 rounded hover:bg-surface-muted transition-colors">
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="p-4 space-y-4">
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 min-h-0">
               <div>
                 <label className="block text-sm font-medium text-text-light mb-1">Назва товару</label>
                 <input
@@ -439,6 +586,30 @@ export default function AdminCatalog() {
                   className="w-full border border-border/40 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-primary bg-background text-text"
                 ></textarea>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-surface-muted/40 border border-border/30 rounded-md">
+                <div>
+                  <label className="block text-xs font-medium text-text-light mb-1">Знижка (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="90"
+                    name="discount_percent"
+                    value={editGroup.discount_percent ?? 0}
+                    onChange={handleEditChange}
+                    className="w-full border border-border/40 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-primary bg-background text-text"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-text-light mb-1">Діє до (включно)</label>
+                  <input
+                    type="date"
+                    name="discount_ends_at_date"
+                    value={editGroup.discount_ends_at_date || ''}
+                    onChange={handleEditChange}
+                    className="w-full border border-border/40 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-primary bg-background text-text"
+                  />
+                </div>
+              </div>
               <div className="flex items-center">
                 <input
                   type="checkbox"
@@ -453,7 +624,7 @@ export default function AdminCatalog() {
                 </label>
               </div>
             </div>
-            <div className="bg-surface-muted/30 px-4 py-3 border-t border-border/20 flex justify-end gap-3 rounded-b-md">
+            <div className="bg-surface-muted/30 px-4 py-3 sm:px-5 border-t border-border/20 flex justify-end gap-3 shrink-0">
               <button
                 onClick={() => setEditGroup(null)}
                 className="px-4 py-2 border border-border/40 shadow-sm text-sm font-medium rounded-md text-text bg-surface hover:bg-surface-muted transition-colors"
@@ -475,9 +646,9 @@ export default function AdminCatalog() {
 
       {/* PHOTOS MODAL */}
       {photoGroup && (
-        <div className="fixed inset-0 bg-overlay z-50 flex items-center justify-center p-4">
-          <div className="bg-surface rounded-md shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col border border-border/30 text-text">
-            <div className="flex justify-between items-center p-4 border-b border-border/20 flex-shrink-0">
+        <div className="fixed inset-0 bg-overlay z-50 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <div className="bg-surface rounded-md shadow-xl w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden border border-border/30 text-text">
+            <div className="flex justify-between items-center px-4 py-3 sm:px-5 border-b border-border/20 shrink-0">
               <div>
                 <h3 className="text-lg font-serif font-medium text-text">Фотографії товару</h3>
                 <p className="text-sm text-text-light">{photoGroup.name}</p>
@@ -487,7 +658,7 @@ export default function AdminCatalog() {
               </button>
             </div>
             
-            <div className="p-6 overflow-y-auto flex-1">
+            <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0">
               <div className="flex justify-between items-center mb-4">
                 <h4 className="text-sm font-medium text-text">Завантажені фотографії ({photoGroup.product_photos?.length || 0})</h4>
                 <div>
@@ -561,6 +732,28 @@ export default function AdminCatalog() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* DISCOUNT MODAL */}
+      {discountTarget && (
+        <DiscountModal
+          title={discountTarget.mode === 'bulk' ? 'Знижка для обраних товарів' : 'Знижка на товар'}
+          subtitle={
+            discountTarget.mode === 'bulk'
+              ? `Обрано товарів: ${discountTarget.ids.length}`
+              : discountTarget.product.name
+          }
+          initialPercent={discountTarget.mode === 'single' ? discountTarget.product.discount_percent : 0}
+          initialEndsAt={discountTarget.mode === 'single' ? discountTarget.product.discount_ends_at : null}
+          saving={saving}
+          onClose={() => setDiscountTarget(null)}
+          onApply={(values) => {
+            const ids = discountTarget.mode === 'bulk'
+              ? discountTarget.ids
+              : [discountTarget.product.id];
+            void applyDiscountToIds(ids, values);
+          }}
+        />
       )}
 
       {/* VARIANTS MODAL */}
@@ -764,9 +957,9 @@ function VariantsModal({ group, onClose, onUpdate, onRefresh, colors, sizes }) {
   };
 
   return (
-    <div className="fixed inset-0 bg-overlay z-50 flex items-center justify-center p-4">
-      <div className="bg-surface rounded-md shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col border border-border/30 text-text">
-        <div className="flex justify-between items-center p-4 border-b border-border/20 flex-shrink-0">
+    <div className="fixed inset-0 bg-overlay z-50 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+      <div className="bg-surface rounded-md shadow-xl w-full max-w-5xl max-h-[92dvh] flex flex-col overflow-hidden border border-border/30 text-text">
+        <div className="flex justify-between items-center px-4 py-3 sm:px-5 border-b border-border/20 shrink-0">
           <div>
             <h3 className="text-lg font-serif font-medium text-text">Варіанти товару</h3>
             <p className="text-sm text-text-light">{group.name}</p>
@@ -776,7 +969,7 @@ function VariantsModal({ group, onClose, onUpdate, onRefresh, colors, sizes }) {
           </button>
         </div>
 
-        <div className="overflow-y-auto flex-1 p-4">
+        <div className="overflow-y-auto flex-1 min-h-0 p-4">
           {loading ? (
             <div className="text-center py-8 text-text-light">Завантаження...</div>
           ) : variants.length === 0 ? (

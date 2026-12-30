@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
-import { Loader2, Check, Search } from 'lucide-react';
+import { Loader2, Check, Search, X } from 'lucide-react';
 import { uploadProductImage } from '../../services/storage.service';
 import useAiMetricsStore from '../../store/useAiMetricsStore';
 import { getName, formatPrice } from '../../utils/format';
@@ -14,6 +14,7 @@ export default function AdminProducts() {
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [inStockOnly, setInStockOnly] = useState(true);
+  const [fetchError, setFetchError] = useState('');
 
   const [selectedIds, setSelectedIds] = useState(new Set());
 
@@ -75,13 +76,17 @@ export default function AdminProducts() {
   }, [searchQuery]);
 
   const isProcessingRef = useRef(false);
+  const fetchSeqRef = useRef(0);
 
   const fetchArticles = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setFetchError('');
     try {
       // Fetch unlinked articles using RPC
+      const trimmedSearch = debouncedQuery.trim();
       const filters = {
-        p_search: debouncedQuery || '',
+        p_search: trimmedSearch,
         p_in_stock: inStockOnly
       };
       const [{ data, error }, { data: count, error: countError }] = await Promise.all([
@@ -93,6 +98,7 @@ export default function AdminProducts() {
         supabase.rpc('get_unlinked_articles_count', filters)
       ]);
 
+      if (seq !== fetchSeqRef.current) return;
       if (error) throw error;
 
       const formatted = (data || []).map(row => ({
@@ -112,9 +118,13 @@ export default function AdminProducts() {
         setTotalCount(Number(count) || 0);
       }
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       console.error('Error fetching articles:', err);
+      setFetchError(err.message || 'Не вдалося завантажити товари');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [page, debouncedQuery, inStockOnly]);
 
@@ -512,9 +522,29 @@ ${variantsText}
             setPage(0);
           }}
           placeholder="Пошук за назвою, кодом або штрихкодом..."
-          className="block w-full pl-10 pr-3 py-2 border border-border/40 rounded-md leading-5 bg-surface text-text placeholder:text-text-light focus:outline-none focus:border-primary sm:text-sm transition-colors"
+          className="block w-full pl-10 pr-10 py-2 border border-border/40 rounded-md leading-5 bg-surface text-text placeholder:text-text-light focus:outline-none focus:border-primary sm:text-sm transition-colors"
         />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery('');
+              setDebouncedQuery('');
+              setPage(0);
+            }}
+            aria-label="Очистити пошук"
+            className="absolute inset-y-0 right-0 pr-3 flex items-center text-text-light hover:text-text"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
       </div>
+
+      {fetchError && (
+        <div className="mb-4 px-4 py-3 rounded-md bg-danger/10 border border-danger/30 text-danger text-sm">
+          Помилка пошуку: {fetchError}
+        </div>
+      )}
 
       <div className="bg-surface rounded-md border border-border/30 overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
@@ -604,8 +634,8 @@ ${variantsText}
       </div>
 
       {isParsing && !currentParsed && (
-        <div className="fixed inset-0 bg-overlay z-50 flex items-center justify-center p-4">
-          <div className="bg-surface p-6 rounded-md shadow-lg border border-border/30 flex items-center gap-3">
+        <div className="fixed inset-0 bg-overlay z-50 flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-surface p-6 rounded-md shadow-lg border border-border/30 flex items-center gap-3 max-h-[90dvh] overflow-y-auto">
             <Loader2 className="animate-spin text-primary h-6 w-6" />
             <span className="text-text font-medium">ШІ аналізує товар...</span>
           </div>
@@ -782,28 +812,41 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
   };
 
   return (
-    <div className="fixed inset-0 bg-overlay z-50 flex items-center justify-center p-4">
-      <div className="bg-surface rounded-md shadow-xl w-full max-w-6xl max-h-[92vh] flex flex-col border border-border/30 text-text">
-        <div className="p-6 border-b border-border/20 flex-shrink-0">
-          <h2 className="text-xl font-serif text-text">
-            {isManual ? 'Заповніть дані товару вручну' : 'Перевірте результат ШІ'}
-          </h2>
-          <div className="mt-4 p-3 bg-surface-muted/40 border border-border/30 rounded text-sm text-text">
-            <p className="break-words">
+    <div className="fixed inset-0 bg-overlay z-50 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+      <div className="bg-surface rounded-md shadow-xl w-full max-w-5xl max-h-[92dvh] flex flex-col overflow-hidden border border-border/30 text-text">
+        <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-border/20 shrink-0">
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="text-lg sm:text-xl font-serif text-text">
+              {isManual ? 'Заповніть дані товару вручну' : 'Перевірте результат ШІ'}
+            </h2>
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={isSaving}
+              aria-label="Закрити"
+              className="text-text-light hover:text-text p-1 rounded hover:bg-surface-muted transition-colors shrink-0"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          <div className="mt-2.5 p-2.5 sm:p-3 bg-surface-muted/40 border border-border/30 rounded text-xs sm:text-sm text-text">
+            <p className="break-words line-clamp-2">
               <span className="font-medium text-text-light">Оригінал:</span>{' '}
               <span className="font-semibold cursor-help" title={data.article.text_name}>{data.article.text_name}</span>
             </p>
-            <p className="mt-1">
-              <span className="font-medium text-text-light">Код:</span> {data.article.code}
-            </p>
-            {data.autoGroup && (
-              <p className="mt-1 text-success font-medium">Знайдено існуючий товар за артикулом!</p>
-            )}
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5">
+              <span>
+                <span className="font-medium text-text-light">Код:</span> {data.article.code}
+              </span>
+              {data.autoGroup && (
+                <span className="text-success font-medium">Знайдено існуючий товар за артикулом!</span>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="p-6 overflow-y-auto flex-1">
-          <div className="grid grid-cols-2 gap-4 mb-6">
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
             <div>
               <div className="flex justify-between items-center mb-1">
                 <label className="block text-xs font-medium text-text-light">Бренд</label>
@@ -1021,7 +1064,7 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
           </div>
         </div>
 
-        <div className="p-4 border-t border-border/20 bg-surface-muted/30 flex justify-end gap-3 rounded-b-md flex-shrink-0">
+        <div className="px-4 py-3 sm:px-6 border-t border-border/20 bg-surface-muted/30 flex justify-end gap-3 shrink-0">
           <button
             onClick={onCancel}
             disabled={isSaving}
@@ -1045,13 +1088,18 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
       </div>
 
       {quickAddType && (
-        <div className="fixed inset-0 bg-overlay z-[60] flex items-center justify-center p-4">
-          <div className="bg-surface rounded-md shadow-xl w-full max-w-sm p-6 border border-border/30 text-text">
-            <h3 className="text-lg font-serif font-medium mb-4 text-text">
-              Додати {quickAddType === 'brand' ? 'бренд' : quickAddType === 'color' ? 'колір' : quickAddType === 'size' ? 'розмір' : 'матеріал'}
-            </h3>
+        <div className="fixed inset-0 bg-overlay z-[60] flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <div className="bg-surface rounded-md shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col overflow-hidden border border-border/30 text-text">
+            <div className="px-5 py-3.5 border-b border-border/20 shrink-0 flex justify-between items-center">
+              <h3 className="text-lg font-serif font-medium text-text">
+                Додати {quickAddType === 'brand' ? 'бренд' : quickAddType === 'color' ? 'колір' : quickAddType === 'size' ? 'розмір' : 'матеріал'}
+              </h3>
+              <button type="button" onClick={() => setQuickAddType(null)} className="text-text-light hover:text-text">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
             
-            <div className="space-y-3 mb-6">
+            <div className="p-5 overflow-y-auto flex-1 min-h-0 space-y-3">
               {(quickAddType === 'brand' || quickAddType === 'color' || quickAddType === 'material') && (
                 <div>
                   <label className="block text-xs font-medium text-text-light mb-1">Назва</label>
@@ -1095,7 +1143,7 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
               )}
             </div>
 
-            <div className="flex justify-end gap-3">
+            <div className="px-5 py-3 border-t border-border/20 bg-surface-muted/30 flex justify-end gap-3 shrink-0">
               <button onClick={() => setQuickAddType(null)} className="px-4 py-2 border border-border/40 rounded text-sm text-text hover:bg-surface-muted transition-colors">Скасувати</button>
               <button onClick={handleQuickAddSave} disabled={isQuickAdding} className="px-4 py-2 bg-primary text-on-primary rounded text-sm font-medium hover:bg-primary-hover disabled:opacity-50 transition-colors shadow-sm">
                 {isQuickAdding ? 'Збереження...' : 'Додати'}

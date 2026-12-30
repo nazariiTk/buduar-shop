@@ -79,6 +79,27 @@ serve(async (req) => {
       }
     }
 
+    // Отримуємо активні знижки з БД для кожного артикула (ніколи не довіряємо цінам/знижкам з клієнта)
+    const { data: skuDiscounts } = await supabase
+      .from('product_skus')
+      .select('article_id, products(discount_percent, discount_ends_at)')
+      .in('article_id', articleIds)
+
+    const nowMs = Date.now()
+    const discountMap = new Map<number, number>()
+    if (skuDiscounts) {
+      for (const row of skuDiscounts) {
+        const prod = Array.isArray(row.products) ? row.products[0] : row.products
+        const rawPct = Number(prod?.discount_percent || 0)
+        if (rawPct <= 0) continue
+        if (prod?.discount_ends_at) {
+          const endsMs = new Date(prod.discount_ends_at).getTime()
+          if (Number.isFinite(endsMs) && endsMs <= nowMs) continue
+        }
+        discountMap.set(row.article_id, Math.min(90, Math.round(rawPct)))
+      }
+    }
+
     // Перевіряємо кожен товар у кошику і рахуємо суму
     let subtotal = 0
     const validatedOrderItems = []
@@ -104,7 +125,11 @@ serve(async (req) => {
         )
       }
 
-      const itemTotal = dbInfo.price * reqQty
+      const discountPct = discountMap.get(articleId) || 0
+      const unitPrice = discountPct > 0
+        ? Math.round((dbInfo.price * (100 - discountPct)) / 100)
+        : dbInfo.price
+      const itemTotal = unitPrice * reqQty
       subtotal += itemTotal
 
       validatedOrderItems.push({
@@ -114,7 +139,7 @@ serve(async (req) => {
         color:        item.color || null,
         size:         item.size || null,
         image_url:    item.image || null,
-        price:        dbInfo.price, // Беремо ціну з БД!
+        price:        unitPrice, // Серверна ціна з урахуванням активної знижки
         quantity:     reqQty,
         total:        itemTotal,
       })
@@ -122,7 +147,7 @@ serve(async (req) => {
       monoBasketOrder.push({
         name: `${item.name}${item.size ? ' (' + item.size + ')' : ''}`,
         qty: reqQty,
-        sum: Math.round(dbInfo.price * 100), // ціна в копійках
+        sum: Math.round(unitPrice * 100), // ціна в копійках
         unit: 'шт.',
         code: String(articleId),
       })
