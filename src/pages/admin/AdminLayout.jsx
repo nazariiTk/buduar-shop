@@ -69,13 +69,35 @@ export default function AdminLayout() {
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0">
         {/* Mobile Header */}
-        <div className="md:hidden h-16 bg-surface border-b border-border/30 flex items-center px-4 justify-between">
-          <Link to="/admin" className="text-lg font-serif font-bold tracking-widest text-primary">
-            БУДУАР ADMIN
-          </Link>
-          <button onClick={handleLogout} className="p-2 text-text-light hover:text-primary">
-            <LogOut className="h-5 w-5" />
-          </button>
+        <div className="md:hidden bg-surface border-b border-border/30">
+          <div className="h-14 flex items-center px-4 justify-between">
+            <Link to="/admin" className="text-lg font-serif font-bold tracking-widest text-primary">
+              БУДУАР ADMIN
+            </Link>
+            <button onClick={handleLogout} className="p-2 text-text-light hover:text-primary" aria-label="Вийти">
+              <LogOut className="h-5 w-5" />
+            </button>
+          </div>
+          <nav className="flex gap-1.5 overflow-x-auto px-3 pb-2.5">
+            {navItems.map(item => {
+              const isActive = location.pathname.startsWith(item.path);
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs whitespace-nowrap transition-colors ${
+                    isActive
+                      ? 'bg-primary text-on-primary font-medium'
+                      : 'bg-surface-muted/60 text-text-light hover:text-text'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {item.name}
+                </Link>
+              );
+            })}
+          </nav>
         </div>
         
         <div className="p-4 sm:p-8 flex-1 overflow-auto bg-background">
@@ -89,14 +111,15 @@ export default function AdminLayout() {
 function AiMetricsWidget() {
   const metrics = useAiMetricsStore(state => state.metrics);
   
-  // Calculate percentages (if limits are known)
-  const reqPercent = metrics.requestsLimit && metrics.requestsRemaining
-    ? (Number(metrics.requestsRemaining) / Number(metrics.requestsLimit)) * 100
-    : 100;
-    
-  const tokPercent = metrics.tokensLimit && metrics.tokensRemaining
-    ? (Number(metrics.tokensRemaining) / Number(metrics.tokensLimit)) * 100
-    : 100;
+  const clampPercent = (remaining, limit) => {
+    const r = Number(remaining);
+    const l = Number(limit);
+    if (!Number.isFinite(r) || !Number.isFinite(l) || l <= 0) return 100;
+    return Math.min(100, Math.max(0, (r / l) * 100));
+  };
+
+  const reqPercent = clampPercent(metrics.requestsRemaining, metrics.requestsLimit);
+  const tokPercent = clampPercent(metrics.tokensRemaining, metrics.tokensLimit);
 
   const hasMetrics = metrics.requestsRemaining || metrics.tokensRemaining;
 

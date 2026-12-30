@@ -95,9 +95,11 @@ export default function AdminCatalog() {
       .update({ is_active: !group.is_active })
       .eq('id', group.id);
       
-    if (!error) {
-      setGroups(groups.map(g => g.id === group.id ? { ...g, is_active: !group.is_active } : g));
+    if (error) {
+      alert('Помилка зміни статусу: ' + error.message);
+      return;
     }
+    setGroups(prev => prev.map(g => g.id === group.id ? { ...g, is_active: !group.is_active } : g));
   };
 
   const getMainPhoto = (photos) => {
@@ -137,7 +139,7 @@ export default function AdminCatalog() {
       .eq('id', editGroup.id);
 
     if (!error) {
-      setGroups(groups.map(g => g.id === editGroup.id ? { ...g, ...payload } : g));
+      setGroups(prev => prev.map(g => g.id === editGroup.id ? { ...g, ...payload } : g));
       setEditGroup(null);
     } else {
       alert("Помилка збереження: " + error.message);
@@ -162,7 +164,7 @@ export default function AdminCatalog() {
     }
   };
 
-  const applyDiscountToIds = async (ids, { discount_percent, discount_ends_at }) => {
+  const applyDiscountToIds = async (ids, { discount_percent, discount_ends_at }, clearSelection = false) => {
     if (!ids || ids.length === 0) return;
     setSaving(true);
     const { error } = await supabase
@@ -179,8 +181,9 @@ export default function AdminCatalog() {
           ? { ...g, discount_percent, discount_ends_at }
           : g
       )));
+      const shouldClear = clearSelection || discountTarget?.mode === 'bulk';
       setDiscountTarget(null);
-      if (discountTarget?.mode === 'bulk') {
+      if (shouldClear) {
         setSelectedIds(new Set());
       }
     }
@@ -191,6 +194,7 @@ export default function AdminCatalog() {
   const handleUploadPhotos = async (e) => {
     if (!e.target.files || e.target.files.length === 0) return;
     setSaving(true);
+    const uploadedPaths = [];
     try {
       const files = Array.from(e.target.files);
       const hasMain = photoGroup.product_photos.some(p => p.is_main);
@@ -198,10 +202,11 @@ export default function AdminCatalog() {
 
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const isFirstNew = i === 0 && !hasMain && photoGroup.product_photos.length === 0;
+        const isFirstNew = i === 0 && !hasMain;
 
         const path = buildSafeImagePath(photoGroup.id, file);
         const url = await uploadProductImage(file, path);
+        uploadedPaths.push(path);
         const { data, error } = await supabase
           .from('product_photos')
           .insert({
@@ -222,8 +227,15 @@ export default function AdminCatalog() {
         product_photos: [...photoGroup.product_photos, ...newPhotos]
       };
       setPhotoGroup(updatedGroup);
-      setGroups(groups.map(g => g.id === updatedGroup.id ? updatedGroup : g));
+      setGroups(prev => prev.map(g => g.id === updatedGroup.id ? updatedGroup : g));
     } catch (err) {
+      if (uploadedPaths.length > 0) {
+        try {
+          await supabase.storage.from('products').remove(uploadedPaths);
+        } catch (cleanupErr) {
+          console.error('Failed to rollback uploaded photos:', cleanupErr);
+        }
+      }
       alert(`Помилка завантаження фото: ${err.message}`);
     } finally {
       setSaving(false);
@@ -253,7 +265,7 @@ export default function AdminCatalog() {
 
       const updatedGroup = { ...photoGroup, product_photos: updatedPhotos };
       setPhotoGroup(updatedGroup);
-      setGroups(groups.map(g => g.id === updatedGroup.id ? updatedGroup : g));
+      setGroups(prev => prev.map(g => g.id === updatedGroup.id ? updatedGroup : g));
     } catch (err) {
       alert(`Помилка зміни головного фото: ${err.message}`);
     } finally {
@@ -266,26 +278,45 @@ export default function AdminCatalog() {
     setSaving(true);
     
     try {
-      const path = photo.url.split('/products/')[1];
-      if (path) {
-        await deleteProductImage(path);
-      }
-      
+      // 1. Видаляємо запис з БД першим, щоб не залишати биті посилання
       const { error: deleteError } = await supabase
         .from('product_photos')
         .delete()
         .eq('id', photo.id);
       if (deleteError) throw deleteError;
+
+      // 2. Видаляємо файл зі Storage (ігноруємо помилку, якщо файлу вже немає)
+      try {
+        const parsedPath = new URL(photo.url).pathname.split('/products/')[1];
+        if (parsedPath) {
+          await deleteProductImage(decodeURIComponent(parsedPath));
+        }
+      } catch (storageErr) {
+        console.warn('Could not delete storage object:', storageErr);
+      }
       
-      const updatedPhotos = photoGroup.product_photos.filter(p => p.id !== photo.id);
+      let updatedPhotos = photoGroup.product_photos.filter(p => p.id !== photo.id);
+
+      // 3. Якщо видалено головне фото — призначаємо перше доступне головним
+      if (photo.is_main && updatedPhotos.length > 0) {
+        const nextMainId = updatedPhotos[0].id;
+        const { error: mainErr } = await supabase
+          .from('product_photos')
+          .update({ is_main: true })
+          .eq('id', nextMainId);
+        if (!mainErr) {
+          updatedPhotos = updatedPhotos.map(p => ({ ...p, is_main: p.id === nextMainId }));
+        }
+      }
+
       const updatedGroup = { ...photoGroup, product_photos: updatedPhotos };
       setPhotoGroup(updatedGroup);
-      setGroups(groups.map(g => g.id === updatedGroup.id ? updatedGroup : g));
+      setGroups(prev => prev.map(g => g.id === updatedGroup.id ? updatedGroup : g));
     } catch (err) {
       alert("Помилка видалення: " + err.message);
+    } finally {
+      setSaving(false);
     }
-    
-    setSaving(false);
   };
 
   return (
@@ -311,7 +342,7 @@ export default function AdminCatalog() {
             </button>
             <button
               type="button"
-              onClick={() => applyDiscountToIds([...selectedIds], { discount_percent: 0, discount_ends_at: null })}
+              onClick={() => applyDiscountToIds([...selectedIds], { discount_percent: 0, discount_ends_at: null }, true)}
               disabled={saving}
               className="px-3 py-1.5 border border-danger/40 text-danger bg-surface rounded text-sm font-medium hover:bg-danger/10 disabled:opacity-50 transition-colors"
             >
@@ -688,7 +719,7 @@ export default function AdminCatalog() {
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-                  {photoGroup.product_photos
+                  {[...photoGroup.product_photos]
                     .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
                     .map((photo) => (
                     <div key={photo.id} className={`relative rounded-lg overflow-hidden border-2 transition-all ${
@@ -802,15 +833,28 @@ function VariantsModal({ group, onClose, onUpdate, onRefresh, colors, sizes }) {
   };
 
   // Завантажуємо деталі артикулів (ціна, назва з облікової)
+  const variantArticleKey = variants.map(v => v.article_id).filter(Boolean).sort((a, b) => a - b).join(',');
   useEffect(() => {
+    let active = true;
     async function loadArticles() {
-      const ids = variants.map(v => v.article_id).filter(Boolean);
-      if (ids.length === 0) { setLoading(false); return; }
+      const ids = variantArticleKey ? variantArticleKey.split(',').map(Number) : [];
+      if (ids.length === 0) {
+        if (active) setLoading(false);
+        return;
+      }
       
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('product_view')
         .select('article_id, text_name, price, quantity, shop_name')
+        .eq('is_deleted', false)
         .in('article_id', ids);
+
+      if (!active) return;
+      if (error) {
+        console.error('Error loading variant articles:', error);
+        setLoading(false);
+        return;
+      }
       
       // Групуємо по article_id
       const map = {};
@@ -828,24 +872,34 @@ function VariantsModal({ group, onClose, onUpdate, onRefresh, colors, sizes }) {
       setLoading(false);
     }
     loadArticles();
-  }, [variants]);
+    return () => { active = false; };
+  }, [variantArticleKey]);
 
-  // Пошук груп для переміщення
+  // Пошук товарів для переміщення
   useEffect(() => {
+    let active = true;
     if (!groupSearch.trim()) {
-      const timer = setTimeout(() => setGroupResults([]), 0);
-      return () => clearTimeout(timer);
+      const timer = setTimeout(() => { if (active) setGroupResults([]); }, 0);
+      return () => { active = false; clearTimeout(timer); };
     }
     const timer = setTimeout(async () => {
-      const { data } = await supabase
+      const safeSearch = groupSearch.replace(/[,%()\\.*]/g, '').trim();
+      if (!safeSearch) { if (active) setGroupResults([]); return; }
+      const { data, error } = await supabase
         .from('products')
         .select('id, name')
-        .ilike('name', `%${groupSearch}%`)
+        .ilike('name', `%${safeSearch}%`)
         .neq('id', group.id)
         .limit(8);
+      if (!active) return;
+      if (error) {
+        console.error('Error searching products:', error);
+        setGroupResults([]);
+        return;
+      }
       setGroupResults(data || []);
     }, 300);
-    return () => clearTimeout(timer);
+    return () => { active = false; clearTimeout(timer); };
   }, [groupSearch, group.id]);
 
   const handleDelete = async (variant) => {
@@ -867,9 +921,9 @@ function VariantsModal({ group, onClose, onUpdate, onRefresh, colors, sizes }) {
           .eq('id', newMainId);
         if (mainError) {
           alert(`Варіант видалено, але не вдалося призначити головний: ${mainError.message}`);
-          return;
+        } else {
+          updated = updated.map(v => v.id === newMainId ? { ...v, is_main: true } : v);
         }
-        updated = updated.map(v => v.id === newMainId ? { ...v, is_main: true } : v);
       }
       
       setVariants(updated);
@@ -919,10 +973,10 @@ function VariantsModal({ group, onClose, onUpdate, onRefresh, colors, sizes }) {
           .update({ is_main: true })
           .eq('id', newMainId);
         if (sourceMainError) {
-          alert(`Варіант переміщено, але не вдалося призначити головний у поточній групі: ${sourceMainError.message}`);
-          return;
+          alert(`Варіант переміщено, але не вдалося призначити головний у поточній картці товару: ${sourceMainError.message}`);
+        } else {
+          updated = updated.map(v => v.id === newMainId ? { ...v, is_main: true } : v);
         }
-        updated = updated.map(v => v.id === newMainId ? { ...v, is_main: true } : v);
       }
 
       const { data: targetVariants, error: targetLoadError } = await supabase
@@ -930,17 +984,14 @@ function VariantsModal({ group, onClose, onUpdate, onRefresh, colors, sizes }) {
         .select('id, is_main')
         .eq('product_id', targetGroupId);
       if (targetLoadError) {
-        alert(`Варіант переміщено, але не вдалося перевірити цільову групу: ${targetLoadError.message}`);
-        return;
-      }
-      if (targetVariants.length > 0 && !targetVariants.some(v => v.is_main)) {
+        alert(`Варіант переміщено, але не вдалося перевірити цільовий товар: ${targetLoadError.message}`);
+      } else if (targetVariants.length > 0 && !targetVariants.some(v => v.is_main)) {
         const { error: targetMainError } = await supabase
           .from('product_skus')
           .update({ is_main: true })
           .eq('id', targetVariants[0].id);
         if (targetMainError) {
-          alert(`Варіант переміщено, але не вдалося призначити головний у цільовій групі: ${targetMainError.message}`);
-          return;
+          alert(`Варіант переміщено, але не вдалося призначити головний у цільовому товарі: ${targetMainError.message}`);
         }
       }
       

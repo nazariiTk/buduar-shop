@@ -14,14 +14,19 @@ export default function AdminLogin() {
     setLoading(true);
     setError('');
 
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
 
-    if (error) {
-      setError('Невірний email або пароль');
-    } else {
-      navigate('/admin/orders');
+      if (error) {
+        setError('Невірний email або пароль');
+      } else {
+        navigate('/admin/orders');
+      }
+    } catch {
+      setError('Помилка зʼєднання. Спробуйте ще раз.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (

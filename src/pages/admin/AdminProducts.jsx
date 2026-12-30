@@ -64,7 +64,7 @@ export default function AdminProducts() {
 
   const checkExistingGroup = async (baseCode) => {
     if (!baseCode) return null;
-    const { data } = await supabase.from('products').select('id, name').eq('base_article_code', baseCode).limit(1).single();
+    const { data } = await supabase.from('products').select('id, name').eq('base_article_code', baseCode).limit(1).maybeSingle();
     return data || null;
   };
 
@@ -105,12 +105,16 @@ export default function AdminProducts() {
         id: row.code,
         code: row.code,
         text_name: row.text_name,
+        barcode: row.articles?.[0]?.barcode || null,
+        price: row.articles?.[0]?.price ?? null,
+        first_article_id: row.articles?.[0]?.article_id ?? null,
         total_quantity: row.total_quantity,
-        articles: row.articles,
-        locations: row.articles.map(a => ({ shop: a.shop_name, qty: a.quantity }))
+        articles: row.articles || [],
+        locations: (row.articles || []).map(a => ({ shop: a.shop_name, qty: a.quantity }))
       }));
 
       setArticles(formatted);
+      setSelectedIds(new Set());
       if (countError) {
         console.warn('Could not load total unlinked product count:', countError);
         setTotalCount(page * 50 + formatted.length + (formatted.length === 50 ? 1 : 0));
@@ -159,12 +163,20 @@ export default function AdminProducts() {
     try {
       const baseCode = article.code; // Use article.code directly
       
-      const { data: allArticles } = await supabase
+      const { data: allArticles, error: fetchErr } = await supabase
         .from('product_view')
         .select('*')
+        .eq('is_deleted', false)
         .eq('code', baseCode);
 
+      if (fetchErr) throw fetchErr;
+
       const articleIds = allArticles?.map(a => a.article_id) || [];
+      if (articleIds.length === 0) {
+        alert('Артикули для цього коду не знайдені.');
+        return;
+      }
+
       const { data: linkedSkus, error: linkedError } = await supabase
         .from('product_skus')
         .select('article_id')
@@ -206,6 +218,9 @@ export default function AdminProducts() {
         autoGroup: existingGroup,
         uniqueVariants
       });
+    } catch (err) {
+      console.error('Manual open error:', err);
+      alert('Помилка завантаження варіантів: ' + (err.message || 'Невідома помилка'));
     } finally {
       setIsParsing(false);
     }
@@ -219,12 +234,19 @@ export default function AdminProducts() {
       const { data: allArticles, error: fetchErr } = await supabase
         .from('product_view')
         .select('*')
+        .eq('is_deleted', false)
         .eq('code', article.code);
         
       if (fetchErr) throw fetchErr;
 
       // Отримуємо вже прив'язані артикули, щоб виключити їх
       const articleIds = allArticles?.map(a => a.article_id) || [];
+      if (articleIds.length === 0) {
+        alert('Артикули для цього коду не знайдені.');
+        setParsingQueue(prev => prev.slice(1));
+        setIsParsing(false);
+        return;
+      }
       const { data: linkedSkus, error: linkedError } = await supabase
         .from('product_skus')
         .select('article_id')
@@ -250,7 +272,7 @@ export default function AdminProducts() {
         return;
       }
       
-      const variantsText = uniqueVariants.map(v => `- id: ${v.article_id}, назва: ${v.text_name}`).join('\\n');
+      const variantsText = uniqueVariants.map(v => `- id: ${v.article_id}, назва: ${v.text_name}`).join('\n');
       const availableColors = colors.map(c => c.name).join(', ');
       const availableSizes = sizes.map(s => s.name).join(', ');
 
@@ -428,22 +450,25 @@ ${variantsText}
 
       // 2. Prepare variants
       let variants = [];
+      const mainArticleId = article.first_article_id ?? saveData.variants?.[0]?.article_id ?? null;
       if (saveData.variants && saveData.variants.length > 0) {
-        variants = saveData.variants.map(v => ({
+        variants = saveData.variants.map((v, idx) => ({
           article_id: v.article_id,
           size_id: v.size_id || null,
           color_id: v.color_id || null,
-          is_main: v.article_id === article.id,
+          is_main: mainArticleId !== null ? v.article_id === mainArticleId : idx === 0,
           barcode: v.barcode || null
         }));
-      } else {
+      } else if (mainArticleId !== null) {
         variants = [{
-          article_id: article.id,
+          article_id: mainArticleId,
           size_id: null,
           color_id: null,
           is_main: true,
           barcode: article.barcode || null
         }];
+      } else {
+        throw new Error('Не вдалося визначити числовий article_id для збереження товару.');
       }
 
       // 3. Save atomically via RPC
@@ -459,7 +484,7 @@ ${variantsText}
 
       // Success
       setArticles(prev => prev.filter(a => a.id !== article.id));
-      setTotalCount(prev => prev - 1);
+      setTotalCount(prev => Math.max(0, prev - 1));
 
       // Next in queue
       setCurrentParsed(null);
@@ -467,7 +492,11 @@ ${variantsText}
 
     } catch (err) {
       if (uploadedPaths.length > 0) {
-        await supabase.storage.from('products').remove(uploadedPaths);
+        try {
+          await supabase.storage.from('products').remove(uploadedPaths);
+        } catch (cleanupErr) {
+          console.error('Storage rollback error:', cleanupErr);
+        }
       }
       console.error('Save error:', err);
       alert('Помилка при збереженні: ' + err.message);
@@ -766,12 +795,16 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
   const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef(null);
 
+  const previewUrlsRef = useRef(new Set());
+
   useEffect(() => {
+    const urls = previewUrlsRef.current;
     return () => {
-      // Cleanup URLs on unmount
-      photoPreviews.forEach(preview => URL.revokeObjectURL(preview.url));
+      // Cleanup all remaining blob URLs only on unmount
+      urls.forEach(url => URL.revokeObjectURL(url));
+      urls.clear();
     };
-  }, [photoPreviews]);
+  }, []);
 
   const handlePhotoSelect = (e) => {
     if (!e.target.files || e.target.files.length === 0) return;
@@ -779,10 +812,11 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
 
     setSelectedPhotos(prev => [...prev, ...files]);
 
-    const newPreviews = files.map(file => ({
-      file,
-      url: URL.createObjectURL(file)
-    }));
+    const newPreviews = files.map(file => {
+      const url = URL.createObjectURL(file);
+      previewUrlsRef.current.add(url);
+      return { file, url };
+    });
     setPhotoPreviews(prev => [...prev, ...newPreviews]);
 
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -790,16 +824,14 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
 
   const removePhoto = (indexToRemove) => {
     setPhotoPreviews(prev => {
-      const newPreviews = [...prev];
-      URL.revokeObjectURL(newPreviews[indexToRemove].url);
-      newPreviews.splice(indexToRemove, 1);
-      return newPreviews;
+      const target = prev[indexToRemove];
+      if (target) {
+        URL.revokeObjectURL(target.url);
+        previewUrlsRef.current.delete(target.url);
+      }
+      return prev.filter((_, idx) => idx !== indexToRemove);
     });
-    setSelectedPhotos(prev => {
-      const newPhotos = [...prev];
-      newPhotos.splice(indexToRemove, 1);
-      return newPhotos;
-    });
+    setSelectedPhotos(prev => prev.filter((_, idx) => idx !== indexToRemove));
   };
 
   const confidence = data.parsed.confidence != null
@@ -872,12 +904,12 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
               <label className="block text-xs font-medium text-text-light mb-1">Тип товару</label>
               <input type="text" name="product_type" value={formData.product_type} onChange={handleChange} className="w-full border border-border/40 rounded px-3 py-2 text-sm focus:border-primary focus:outline-none bg-background text-text" />
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-text-light mb-1">Назва товару (base_name)</label>
               <input type="text" name="base_name" value={formData.base_name} onChange={handleChange} className="w-full border border-border/40 rounded px-3 py-2 text-sm focus:border-primary focus:outline-none bg-background text-text" />
             </div>
             {formData.variants && formData.variants.length > 0 && (
-              <div className="col-span-2 mt-4 mb-2">
+              <div className="sm:col-span-2 mt-4 mb-2">
                 <label className="block text-xs font-medium text-text-light mb-2">Варіанти (Артикули)</label>
                 <div className="max-h-60 overflow-y-auto border border-border/30 rounded">
                   <table className="w-full text-left text-sm whitespace-nowrap">
@@ -903,9 +935,11 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
                               <select 
                                 value={v.size_id || ''} 
                                 onChange={(e) => {
-                                  const newVariants = [...formData.variants];
-                                  newVariants[i].size_id = e.target.value ? parseInt(e.target.value, 10) : null;
-                                  setFormData({...formData, variants: newVariants});
+                                  const nextSizeId = e.target.value ? parseInt(e.target.value, 10) : null;
+                                  setFormData(prev => ({
+                                    ...prev,
+                                    variants: prev.variants.map((item, idx) => idx === i ? { ...item, size_id: nextSizeId } : item)
+                                  }));
                                 }}
                                 className="w-full border border-border/40 rounded px-2 py-1 text-xs focus:outline-none focus:border-primary bg-background text-text"
                               >
@@ -920,9 +954,11 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
                               <select 
                                 value={v.color_id || ''} 
                                 onChange={(e) => {
-                                  const newVariants = [...formData.variants];
-                                  newVariants[i].color_id = e.target.value ? parseInt(e.target.value, 10) : null;
-                                  setFormData({...formData, variants: newVariants});
+                                  const nextColorId = e.target.value ? parseInt(e.target.value, 10) : null;
+                                  setFormData(prev => ({
+                                    ...prev,
+                                    variants: prev.variants.map((item, idx) => idx === i ? { ...item, color_id: nextColorId } : item)
+                                  }));
                                 }}
                                 className="w-full border border-border/40 rounded px-2 py-1 text-xs focus:outline-none focus:border-primary bg-background text-text"
                               >
@@ -939,7 +975,7 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
                 </div>
               </div>
             )}
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-text-light mb-1">Категорія</label>
               <select name="category_id" value={formData.category_id} onChange={handleChange} className="w-full border border-border/40 rounded px-3 py-2 text-sm focus:border-primary focus:outline-none bg-background text-text">
                 <option value="">-- Оберіть категорію --</option>
@@ -952,7 +988,7 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
                 ))}
               </select>
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <div className="flex justify-between items-center mb-2">
                 <label className="block text-xs font-medium text-text-light">Матеріали</label>
                 <button onClick={() => openQuickAdd('material')} className="text-xs text-primary font-medium hover:underline">+ Створити</button>
@@ -982,7 +1018,7 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
                 ))}
               </div>
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-text-light mb-1">Опис товару (ШІ)</label>
               <textarea
                 name="description"
@@ -992,7 +1028,7 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
                 className="w-full border border-border/40 rounded px-3 py-2 text-sm focus:border-primary focus:outline-none bg-background text-text resize-y"
               />
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-text-light mb-1">
                 Ключові слова для пошуку
               </label>
@@ -1005,7 +1041,7 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
                 className="w-full border border-border/40 rounded px-3 py-2 text-sm focus:border-primary focus:outline-none bg-background text-text"
               />
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-text-light mb-2">Фотографії</label>
               <div className="flex flex-wrap gap-4">
                 {photoPreviews.map((p, idx) => (
@@ -1162,30 +1198,58 @@ function GroupCombobox({ initialName, onChange, onSelectNew }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [selectedName, setSelectedName] = useState(initialName || '');
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
+    let active = true;
     const timer = setTimeout(async () => {
-      if (!query.trim()) {
-        setResults([]);
+      const safeQuery = query.replace(/[,%()\\.*]/g, '').trim();
+      if (!safeQuery) {
+        if (active) setResults([]);
         return;
       }
       setIsSearching(true);
-      const safeQuery = query.replace(/[,%]/g, '');
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('products')
         .select('id, name, base_article_code')
         .or(`name.ilike.%${safeQuery}%,base_article_code.ilike.%${safeQuery}%`)
         .limit(10);
 
-      setResults(data || []);
+      if (!active) return;
+      if (error) {
+        console.error('Error searching existing products:', error);
+        setResults([]);
+      } else {
+        setResults(data || []);
+      }
       setIsSearching(false);
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [query, isOpen]);
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       <input
         type="text"
         placeholder="Пошук за назвою або кодом товару..."

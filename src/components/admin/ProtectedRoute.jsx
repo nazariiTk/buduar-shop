@@ -19,7 +19,11 @@ export default function ProtectedRoute({ children }) {
     );
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (active) setSession(nextSession ?? null);
+      if (!active) return;
+      setSession(nextSession ?? null);
+      if (!nextSession) {
+        setAdminCheck({ userId: null, isAdmin: false });
+      }
     });
 
     return () => {
@@ -79,7 +83,7 @@ export default function ProtectedRoute({ children }) {
             Цей обліковий запис не має прав адміністратора.
           </p>
           <button
-            onClick={() => supabase.auth.signOut()}
+            onClick={() => supabase.auth.signOut().catch((err) => console.error('Sign out error:', err))}
             className="px-6 py-2.5 bg-primary text-on-primary hover:bg-primary-hover rounded text-sm font-medium transition-colors"
           >
             Вийти

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Plus, Edit2, Trash2, Check, X, Loader2 } from 'lucide-react';
 
@@ -6,6 +6,7 @@ export default function AdminDictionaries() {
   const [activeTab, setActiveTab] = useState('brands');
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const fetchSeqRef = useRef(0);
 
   // Стан для редагування / створення
   const [editingId, setEditingId] = useState(null);
@@ -17,6 +18,7 @@ export default function AdminDictionaries() {
   }, [activeTab]);
 
   async function fetchData(tab) {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     let query = supabase.from(tab).select('*');
     
@@ -24,8 +26,15 @@ export default function AdminDictionaries() {
     if (tab === 'colors') query = query.order('name');
     if (tab === 'sizes' || tab === 'materials') query = query.order('sort_order');
     
-    const { data } = await query;
-    setItems(data || []);
+    const { data, error } = await query;
+    if (seq !== fetchSeqRef.current) return;
+    if (error) {
+      console.error('Error loading dictionary:', error);
+      alert('Помилка завантаження довідника: ' + error.message);
+      setItems([]);
+    } else {
+      setItems(data || []);
+    }
     setLoading(false);
   }
 
@@ -43,7 +52,7 @@ export default function AdminDictionaries() {
     setEditingId('new');
     if (activeTab === 'brands') setEditForm({ name: '' });
     if (activeTab === 'colors') setEditForm({ name: '', hex: '#ffffff' });
-    if (activeTab === 'sizes') setEditForm({ value: '', size_type: 'standard', sort_order: 0 });
+    if (activeTab === 'sizes') setEditForm({ name: '', size_type: 'standard', sort_order: 0 });
     if (activeTab === 'materials') setEditForm({ name: '', sort_order: 0 });
   };
 
@@ -55,18 +64,27 @@ export default function AdminDictionaries() {
 
     setIsSaving(true);
     try {
-      let payload = { ...editForm };
-      
-      if (activeTab === 'brands' && editingId === 'new') {
-        payload.slug = generateSlug(payload.name);
-      }
-      
-      if (activeTab === 'colors' && editingId === 'new') {
-        payload.slug = generateSlug(payload.name);
-      }
+      const trimmedName = editForm.name.trim();
+      let payload;
 
-      if (activeTab === 'sizes' && editingId === 'new') {
-        payload.slug = generateSlug(payload.name);
+      if (activeTab === 'brands') {
+        payload = { name: trimmedName };
+        if (editingId === 'new') payload.slug = generateSlug(trimmedName);
+      } else if (activeTab === 'colors') {
+        payload = { name: trimmedName, hex: editForm.hex || '#ffffff' };
+        if (editingId === 'new') payload.slug = generateSlug(trimmedName);
+      } else if (activeTab === 'sizes') {
+        payload = {
+          name: trimmedName,
+          size_type: editForm.size_type || 'standard',
+          sort_order: parseInt(editForm.sort_order, 10) || 0,
+        };
+        if (editingId === 'new') payload.slug = generateSlug(trimmedName);
+      } else {
+        payload = {
+          name: trimmedName,
+          sort_order: parseInt(editForm.sort_order, 10) || 0,
+        };
       }
 
       if (editingId === 'new') {
@@ -88,7 +106,8 @@ export default function AdminDictionaries() {
   const handleDelete = async (id) => {
     if (!confirm('Видалити цей запис?')) return;
     try {
-      await supabase.from(activeTab).delete().eq('id', id);
+      const { error } = await supabase.from(activeTab).delete().eq('id', id);
+      if (error) throw error;
       await fetchData(activeTab);
     } catch (error) {
       alert('Помилка видалення: ' + error.message);
@@ -250,7 +269,7 @@ export default function AdminDictionaries() {
           {tabs.map(tab => (
             <button
               key={tab.id}
-              onClick={() => { setActiveTab(tab.id); setEditingId(null); }}
+              onClick={() => { setActiveTab(tab.id); handleCancel(); }}
               className={`px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
                 activeTab === tab.id 
                   ? 'border-primary text-primary bg-surface font-semibold' 
