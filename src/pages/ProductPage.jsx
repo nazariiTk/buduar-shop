@@ -4,7 +4,7 @@ import { Helmet } from 'react-helmet-async';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useCartStore } from '../store/useCartStore';
-import { formatPrice, getActiveDiscountPercent, getDiscountedPrice, formatDiscountEndDate } from '../utils/format';
+import { getName, formatPrice, getActiveDiscountPercent, getDiscountedPrice, formatDiscountEndDate } from '../utils/format';
 
 export default function ProductPage() {
   const { slug } = useParams();
@@ -38,7 +38,7 @@ export default function ProductPage() {
         // 1. Load active product with brand and category names
         const { data: groupData, error: groupErr } = await supabase
           .from('products')
-          .select('*, brands(name), categories(name)')
+          .select('*, brands(name), categories(name_uk)')
           .eq('slug', slug)
           .eq('is_active', true)
           .maybeSingle();
@@ -125,7 +125,7 @@ export default function ProductPage() {
     const itemToAdd = {
       id: selectedVariant.article_id,
       name: product.name,
-      category: product.categories?.name || product.category || null,
+      category: getName(product.categories) || product.category || null,
       price: finalPrice,
       originalPrice: activeDiscount > 0 ? basePrice : null,
       discountPercent: activeDiscount > 0 ? activeDiscount : 0,
@@ -298,7 +298,7 @@ export default function ProductPage() {
 
         {/* Right Column - Info */}
         <div className="w-full md:w-2/5 flex flex-col">
-          <p className="text-sm text-text-light uppercase tracking-wider mb-2">{product.categories?.name || product.category || ''}</p>
+          <p className="text-sm text-text-light uppercase tracking-wider mb-2">{getName(product.categories) || product.category || ''}</p>
           <h1 className="text-4xl font-serif text-text mb-4">{product.name}</h1>
           <div className="mb-8">
             <div className="flex items-baseline gap-3 flex-wrap">
