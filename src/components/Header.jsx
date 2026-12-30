@@ -4,6 +4,7 @@ import { useCartStore } from '../store/useCartStore';
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { getName } from '../utils/format';
+import { useMegaMenuAim } from '../hooks/useMegaMenuAim';
 
 export default function Header() {
   const items = useCartStore((state) => state.items);
@@ -11,7 +12,6 @@ export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [expandedGender, setExpandedGender] = useState(null);
   const [expandedType, setExpandedType] = useState(null);
-  const [megaOpen, setMegaOpen] = useState(false);
   const [activeGender, setActiveGender] = useState(null);
   const [categories, setCategories] = useState([]);
   const [session, setSession] = useState(null);
@@ -42,6 +42,19 @@ export default function Header() {
   const level3 = categories.filter(c => level2.some(l => l.id === c.parent_id));
   const currentGender = activeGender || level1[0]?.slug || null;
 
+  const {
+    megaOpen,
+    closeMega,
+    toggleMega,
+    triggerProps,
+    panelProps,
+    columnsProps,
+    getTabAimProps,
+  } = useMegaMenuAim({
+    currentGender,
+    onSelectGender: setActiveGender,
+  });
+
   useEffect(() => {
     if (menuOpen) {
       document.body.style.overflow = 'hidden';
@@ -71,13 +84,16 @@ export default function Header() {
 
           <div className="flex items-center space-x-4 z-50 relative h-full">
             <nav className="hidden lg:flex items-center gap-8 mr-4 h-full">
-              {/* Таб статі — при наведенні відкриває мегаменю */}
-              <div
-                className="relative h-full flex items-center"
-                onMouseEnter={() => setMegaOpen(true)}
-                onMouseLeave={() => setMegaOpen(false)}
-              >
-                <button className="flex items-center gap-1 text-sm font-medium py-4 text-text hover:text-primary transition-colors uppercase font-serif tracking-widest mt-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+              {/* Таб статі — при наведенні відкриває мегаменю з підтримкою Safe Triangle */}
+              <div className="relative h-full flex items-center">
+                <button
+                  type="button"
+                  aria-expanded={megaOpen}
+                  aria-haspopup="true"
+                  onClick={toggleMega}
+                  {...triggerProps}
+                  className="flex items-center gap-1 text-sm font-medium py-4 text-text hover:text-primary transition-colors uppercase font-serif tracking-widest mt-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
                   Каталог
                   <ChevronDown className={`h-4 w-4 transition-transform ${megaOpen ? 'rotate-180' : ''}`} />
                 </button>
@@ -85,6 +101,7 @@ export default function Header() {
                 {/* Мегаменю */}
                 {megaOpen && (
                   <div
+                    {...panelProps}
                     className="fixed left-0 right-0 bg-surface border-t border-b border-border/30 shadow-lg z-50"
                     style={{ top: '80px' }}
                   >
@@ -94,8 +111,9 @@ export default function Header() {
                         {level1.map(gender => (
                           <button
                             key={gender.id}
-                            onMouseEnter={() => setActiveGender(gender.slug)}
-                            onClick={() => { navigate(`/catalog?category=${gender.slug}`); setMegaOpen(false); }}
+                            type="button"
+                            {...getTabAimProps(gender.slug)}
+                            onClick={() => { navigate(`/catalog?category=${gender.slug}`); closeMega(); }}
                             className={`px-5 py-2.5 text-sm font-serif tracking-wider font-medium border-b-2 transition-colors -mb-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
                               currentGender === gender.slug
                                 ? 'border-primary text-primary'
@@ -114,15 +132,17 @@ export default function Header() {
 
                         return (
                           <div
+                            {...columnsProps}
                             className="grid gap-6"
-                            style={{ gridTemplateColumns: `repeat(${Math.min(types.length, 6)}, minmax(0, 1fr))` }}
+                            style={{ gridTemplateColumns: `repeat(${Math.max(Math.min(types.length, 6), 1)}, minmax(0, 1fr))` }}
                           >
                             {types.map(type => {
                               const subtypes = level3.filter(c => c.parent_id === type.id);
                               return (
                                 <div key={type.id}>
                                   <button
-                                    onClick={() => { navigate(`/catalog?category=${type.slug}`); setMegaOpen(false); }}
+                                    type="button"
+                                    onClick={() => { navigate(`/catalog?category=${type.slug}`); closeMega(); }}
                                     className="font-serif font-semibold text-base text-text hover:text-primary transition-colors mb-3 block text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                                   >
                                     {getName(type)}
@@ -131,7 +151,8 @@ export default function Header() {
                                     {subtypes.map(sub => (
                                       <button
                                         key={sub.id}
-                                        onClick={() => { navigate(`/catalog?category=${sub.slug}`); setMegaOpen(false); }}
+                                        type="button"
+                                        onClick={() => { navigate(`/catalog?category=${sub.slug}`); closeMega(); }}
                                         className="block text-sm text-text-light hover:text-primary transition-colors text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                                       >
                                         {getName(sub)}
