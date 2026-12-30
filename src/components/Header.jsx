@@ -19,7 +19,14 @@ export default function Header() {
 
   useEffect(() => {
     supabase.from('categories').select('*').order('sort_order')
-      .then(({ data }) => setCategories(data || []));
+      .then(({ data, error }) => {
+        if (error) {
+          console.error('Error loading header categories:', error);
+          return;
+        }
+        setCategories(data || []);
+      })
+      .catch((err) => console.error('Error loading header categories:', err));
   }, []);
 
   useEffect(() => {
@@ -173,7 +180,7 @@ export default function Header() {
 
             <button
               aria-label={menuOpen ? 'Закрити меню' : 'Відкрити меню'}
-              className="md:hidden p-2 text-text hover:text-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className="lg:hidden p-2 text-text hover:text-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               onClick={() => setMenuOpen(!menuOpen)}
             >
               {menuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
@@ -227,15 +234,23 @@ export default function Header() {
                         return (
                           <div key={type.id}>
                             {/* Рівень 2 — тип одягу */}
-                            <button
-                              onClick={() => setExpandedType(isTypeOpen ? null : type.slug)}
-                              className="w-full flex justify-between items-center px-4 py-2 text-sm font-medium text-text"
-                            >
-                              {getName(type)}
-                              {subtypes.length > 0 && (
+                            {subtypes.length > 0 ? (
+                              <button
+                                onClick={() => setExpandedType(isTypeOpen ? null : type.slug)}
+                                className="w-full flex justify-between items-center px-4 py-2 text-sm font-medium text-text"
+                              >
+                                {getName(type)}
                                 <ChevronDown className={`h-3 w-3 transition-transform ${isTypeOpen ? 'rotate-180' : ''}`} />
-                              )}
-                            </button>
+                              </button>
+                            ) : (
+                              <Link
+                                to={`/catalog?category=${type.slug}`}
+                                onClick={() => setMenuOpen(false)}
+                                className="block w-full px-4 py-2 text-sm font-medium text-text hover:text-primary"
+                              >
+                                {getName(type)}
+                              </Link>
+                            )}
 
                             {isTypeOpen && subtypes.length > 0 && (
                               <div className="pl-8 space-y-0.5 pb-2">

@@ -23,6 +23,7 @@ export default function Catalog() {
 
   const [selectedCategory, setSelectedCategory] = useState(categoryFromUrl || null);
   const [prevCategoryFromUrl, setPrevCategoryFromUrl] = useState(categoryFromUrl);
+  const [prevSearchFromUrl, setPrevSearchFromUrl] = useState(searchFromUrl);
   
   const [page, setPage] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
@@ -46,9 +47,13 @@ export default function Catalog() {
 
   if (categoryFromUrl !== prevCategoryFromUrl) {
     setPrevCategoryFromUrl(categoryFromUrl);
-    if (categoryFromUrl) {
-      applyCategoryChange(categoryFromUrl);
-    }
+    applyCategoryChange(categoryFromUrl || null);
+  }
+
+  if (searchFromUrl !== prevSearchFromUrl) {
+    setPrevSearchFromUrl(searchFromUrl);
+    setSearchQuery(searchFromUrl);
+    setPage(0);
   }
 
   // Завантажити довідники
@@ -62,9 +67,14 @@ export default function Catalog() {
       supabase.from('colors').select('*').order('name'),
       supabase.from('brands').select('*').order('name'),
     ]).then(([s, c, b]) => {
+      if (s.error) console.error('Error loading sizes:', s.error);
+      if (c.error) console.error('Error loading colors:', c.error);
+      if (b.error) console.error('Error loading brands:', b.error);
       setFilterSizes(s.data || []);
       setFilterColors(c.data || []);
       setFilterBrands(b.data || []);
+    }).catch((err) => {
+      console.error('Error loading filter dictionaries:', err);
     });
   }, []);
 
@@ -91,6 +101,8 @@ export default function Catalog() {
 
 
   useEffect(() => {
+    let cancelled = false;
+
     async function fetchProducts() {
       if (categoriesLoading) return; // Wait for categories to load first to build proper slugs
 
@@ -100,18 +112,19 @@ export default function Catalog() {
           .from('products')
           .select('*, product_photos(url, is_main), product_skus(article_id, is_main)', { count: 'exact' })
           .eq('is_active', true)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
           .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
 
-        if (searchQuery.length >= 2) {
-          const safe = searchQuery.replace(/[,%]/g, '');
-          query = query.or(`name.ilike.%${safe}%,keywords.ilike.%${safe}%`);
+        const safeSearch = searchQuery.replace(/[,%()\\*]/g, '').trim();
+        if (safeSearch.length >= 2) {
+          query = query.or(`name.ilike.%${safeSearch}%,keywords.ilike.%${safeSearch}%`);
         } else if (selectedCategory) {
           // Знаходимо всіх нащадків обраної категорії
           const allCategories = categories;
           const cat = allCategories.find(c => c.slug === selectedCategory);
           
           if (cat) {
-            // Збираємо slug обраної + всіх дочірніх
             const children = allCategories.filter(c => c.parent_id === cat.id);
             const grandchildren = allCategories.filter(c => 
               children.some(ch => ch.id === c.parent_id)
@@ -127,35 +140,34 @@ export default function Catalog() {
           }
         }
 
-        // Розміри — через product_skus
-        if (selectedSizes.size > 0) {
-          // Спочатку знаходимо product_id з потрібними розмірами
-          const { data: variantData } = await supabase
-            .from('product_skus')
-            .select('product_id')
-            .in('size_id', [...selectedSizes]);
-          
-          const productIds = [...new Set(variantData?.map(v => v.product_id) || [])];
-          if (productIds.length > 0) {
-            query = query.in('product_id', productIds);
-          } else {
-            setProducts([]); setLoading(false); return;
-          }
-        }
+        // Кандидати ID товарів для комбінованої фільтрації (розміри + кольори + ціна)
+        let candidateProductIds = null;
 
-        // Кольори — через product_skus
-        if (selectedColors.size > 0) {
-          const { data: variantData } = await supabase
+        // Розміри та кольори — один комбінований запит до product_skus
+        if (selectedSizes.size > 0 || selectedColors.size > 0) {
+          let skuFilterQuery = supabase
             .from('product_skus')
-            .select('product_id')
-            .in('color_id', [...selectedColors]);
-          
-          const productIds = [...new Set(variantData?.map(v => v.product_id) || [])];
-          if (productIds.length > 0) {
-            query = query.in('product_id', productIds);
-          } else {
-            setProducts([]); setLoading(false); return;
+            .select('product_id');
+
+          if (selectedSizes.size > 0) {
+            skuFilterQuery = skuFilterQuery.in('size_id', [...selectedSizes]);
           }
+          if (selectedColors.size > 0) {
+            skuFilterQuery = skuFilterQuery.in('color_id', [...selectedColors]);
+          }
+
+          const { data: variantData, error: variantError } = await skuFilterQuery;
+          if (variantError) throw variantError;
+          if (cancelled) return;
+
+          const matchedIds = [...new Set(variantData?.map(v => v.product_id) || [])];
+          if (matchedIds.length === 0) {
+            setProducts([]);
+            setTotalCount(0);
+            setLoading(false);
+            return;
+          }
+          candidateProductIds = matchedIds;
         }
 
         // Бренди — напряму в products (через brand_id)
@@ -171,34 +183,56 @@ export default function Catalog() {
             .or(`discount_ends_at.is.null,discount_ends_at.gt.${nowIso}`);
         }
 
-        // Ціни — через product_view та product_skus
+        // Ціни — через product_view (без видалених записів) та product_skus
         if (priceRange.min || priceRange.max) {
-          let priceQuery = supabase.from('product_view').select('article_id');
+          let priceQuery = supabase
+            .from('product_view')
+            .select('article_id')
+            .eq('is_deleted', false);
           if (priceRange.min) priceQuery = priceQuery.gte('price', Number(priceRange.min));
           if (priceRange.max) priceQuery = priceQuery.lte('price', Number(priceRange.max));
           
-          const { data: priceData } = await priceQuery;
+          const { data: priceData, error: priceFilterError } = await priceQuery;
+          if (priceFilterError) throw priceFilterError;
+          if (cancelled) return;
+
           const validArticleIds = [...new Set(priceData?.map(p => p.article_id) || [])];
           
-          if (validArticleIds.length > 0) {
-            const { data: skuData } = await supabase
-              .from('product_skus')
-              .select('product_id')
-              .in('article_id', validArticleIds);
-              
-            const validProductIds = [...new Set(skuData?.map(s => s.product_id) || [])];
-            if (validProductIds.length > 0) {
-              query = query.in('id', validProductIds);
-            } else {
-              setProducts([]); setTotalCount(0); setLoading(false); return;
-            }
-          } else {
-             setProducts([]); setTotalCount(0); setLoading(false); return;
+          if (validArticleIds.length === 0) {
+            setProducts([]);
+            setTotalCount(0);
+            setLoading(false);
+            return;
           }
+
+          const { data: skuData, error: skuError } = await supabase
+            .from('product_skus')
+            .select('product_id')
+            .in('article_id', validArticleIds);
+          if (skuError) throw skuError;
+          if (cancelled) return;
+              
+          const validProductIds = new Set(skuData?.map(s => s.product_id) || []);
+          candidateProductIds = candidateProductIds === null
+            ? [...validProductIds]
+            : candidateProductIds.filter(id => validProductIds.has(id));
+
+          if (candidateProductIds.length === 0) {
+            setProducts([]);
+            setTotalCount(0);
+            setLoading(false);
+            return;
+          }
+        }
+
+        if (candidateProductIds !== null) {
+          query = query.in('id', candidateProductIds);
         }
 
         const { data: catalogData, error, count } = await query;
         if (error) throw error;
+        if (cancelled) return;
+
         if (count !== null) setTotalCount(count);
 
         const articleIds = catalogData.map(p => {
@@ -212,11 +246,13 @@ export default function Catalog() {
           const { data: priceData, error: priceError } = await supabase
             .from('product_view')
             .select('article_id, price')
+            .eq('is_deleted', false)
             .in('article_id', articleIds);
+
+          if (cancelled) return;
 
           if (!priceError && priceData) {
             priceMap = priceData.reduce((acc, curr) => {
-              // Store lowest price if duplicates, or just first one
               if (!acc[curr.article_id] || acc[curr.article_id] > curr.price) {
                 acc[curr.article_id] = curr.price;
               }
@@ -224,24 +260,6 @@ export default function Catalog() {
             }, {});
           }
         }
-
-        // if (productIds.length > 0) {
-        //   const { data: photoData, error: photoError } = await supabase
-        //     .from('product_photos')
-        //     .select('product_id, url')
-        //     .in('product_id', productIds)
-        //     .order('sort_order', { ascending: true });
-
-        //   if (!photoError && photoData) {
-        //     photoMap = photoData.reduce((acc, curr) => {
-        //       // Store first photo only if not already stored
-        //       if (!acc[curr.product_id]) {
-        //         acc[curr.product_id] = curr.url;
-        //       }
-        //       return acc;
-        //     }, {});
-        //   }
-        // }
 
         // Map prices and photos back to products
         const productsWithPrice = catalogData
@@ -261,13 +279,14 @@ export default function Catalog() {
         setProducts(productsWithPrice);
 
       } catch (err) {
-        console.error("Error fetching products:", err);
+        if (!cancelled) console.error("Error fetching products:", err);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     fetchProducts();
+    return () => { cancelled = true; };
   }, [selectedCategory, categoriesLoading, categories, page, searchQuery, selectedSizes, selectedColors, selectedBrands, priceRange, onlyDiscounted]);
 
   return (
@@ -291,27 +310,41 @@ export default function Catalog() {
             selectedColors={selectedColors}
             selectedBrands={selectedBrands}
             priceRange={priceRange}
-            onSizeToggle={(id) => setSelectedSizes(prev => {
-              const next = new Set(prev);
-              next.has(id) ? next.delete(id) : next.add(id);
-              return next;
-            })}
-            onColorToggle={(id) => setSelectedColors(prev => {
-              const next = new Set(prev);
-              next.has(id) ? next.delete(id) : next.add(id);
-              return next;
-            })}
-            onBrandToggle={(id) => setSelectedBrands(prev => {
-              const next = new Set(prev);
-              next.has(id) ? next.delete(id) : next.add(id);
-              return next;
-            })}
-            onPriceChange={setPriceRange}
+            onSizeToggle={(id) => {
+              setSelectedSizes(prev => {
+                const next = new Set(prev);
+                next.has(id) ? next.delete(id) : next.add(id);
+                return next;
+              });
+              setPage(0);
+            }}
+            onColorToggle={(id) => {
+              setSelectedColors(prev => {
+                const next = new Set(prev);
+                next.has(id) ? next.delete(id) : next.add(id);
+                return next;
+              });
+              setPage(0);
+            }}
+            onBrandToggle={(id) => {
+              setSelectedBrands(prev => {
+                const next = new Set(prev);
+                next.has(id) ? next.delete(id) : next.add(id);
+                return next;
+              });
+              setPage(0);
+            }}
+            onPriceChange={(val) => {
+              setPriceRange(val);
+              setPage(0);
+            }}
             onReset={() => {
               setSelectedSizes(new Set());
               setSelectedColors(new Set());
               setSelectedBrands(new Set());
               setPriceRange({ min: '', max: '' });
+              setOnlyDiscounted(false);
+              setPage(0);
             }}
           />
         </aside>
@@ -406,7 +439,7 @@ export default function Catalog() {
                       }}
                       className="px-4 py-2 border border-border/40 text-text text-sm hover:border-primary bg-background focus-visible:outline-none focus-visible:border-primary transition-colors"
                     >
-                      {cat.name}
+                      {getName(cat)}
                     </button>
                   ))}
                   <button
@@ -509,27 +542,41 @@ export default function Catalog() {
               selectedColors={selectedColors}
               selectedBrands={selectedBrands}
               priceRange={priceRange}
-              onSizeToggle={(id) => setSelectedSizes(prev => {
-                const next = new Set(prev);
-                next.has(id) ? next.delete(id) : next.add(id);
-                return next;
-              })}
-              onColorToggle={(id) => setSelectedColors(prev => {
-                const next = new Set(prev);
-                next.has(id) ? next.delete(id) : next.add(id);
-                return next;
-              })}
-              onBrandToggle={(id) => setSelectedBrands(prev => {
-                const next = new Set(prev);
-                next.has(id) ? next.delete(id) : next.add(id);
-                return next;
-              })}
-              onPriceChange={setPriceRange}
+              onSizeToggle={(id) => {
+                setSelectedSizes(prev => {
+                  const next = new Set(prev);
+                  next.has(id) ? next.delete(id) : next.add(id);
+                  return next;
+                });
+                setPage(0);
+              }}
+              onColorToggle={(id) => {
+                setSelectedColors(prev => {
+                  const next = new Set(prev);
+                  next.has(id) ? next.delete(id) : next.add(id);
+                  return next;
+                });
+                setPage(0);
+              }}
+              onBrandToggle={(id) => {
+                setSelectedBrands(prev => {
+                  const next = new Set(prev);
+                  next.has(id) ? next.delete(id) : next.add(id);
+                  return next;
+                });
+                setPage(0);
+              }}
+              onPriceChange={(val) => {
+                setPriceRange(val);
+                setPage(0);
+              }}
               onReset={() => {
                 setSelectedSizes(new Set());
                 setSelectedColors(new Set());
                 setSelectedBrands(new Set());
                 setPriceRange({ min: '', max: '' });
+                setOnlyDiscounted(false);
+                setPage(0);
               }}
             />
           </div>

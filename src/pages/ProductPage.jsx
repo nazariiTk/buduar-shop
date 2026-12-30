@@ -35,14 +35,19 @@ export default function ProductPage() {
     async function loadProduct() {
       setLoading(true);
       try {
-        // 1. Load group
+        // 1. Load active product with brand and category names
         const { data: groupData, error: groupErr } = await supabase
           .from('products')
-          .select('*')
+          .select('*, brands(name), categories(name)')
           .eq('slug', slug)
-          .single();
+          .eq('is_active', true)
+          .maybeSingle();
           
         if (groupErr) throw groupErr;
+        if (!groupData) {
+          setProduct(null);
+          return;
+        }
         setProduct(groupData);
 
         // 2. Load photos
@@ -65,6 +70,7 @@ export default function ProductPage() {
           const { data: pricesData } = await supabase
             .from('product_view')
             .select('article_id, price, quantity, shop_name, office_id')
+            .eq('is_deleted', false)
             .in('article_id', articleIds);
 
           const enrichedVariants = variantsData.map(v => ({
@@ -76,12 +82,12 @@ export default function ProductPage() {
           setVariants(enrichedVariants);
           
           const colors = [...new Set(enrichedVariants.map(v => v.color).filter(Boolean))];
-          if (colors.length > 0) {
-            setSelectedColor(colors[0]);
-            setSelectedSize(null);
-          }
+          setSelectedColor(colors.length > 0 ? colors[0] : null);
+          setSelectedSize(null);
         } else {
           setVariants([]);
+          setSelectedColor(null);
+          setSelectedSize(null);
         }
       } catch (err) {
         console.error("Error loading product:", err);
@@ -102,8 +108,14 @@ export default function ProductPage() {
   };
 
   const handleAddToCart = () => {
-    const selectedVariants = variants.filter(v => v.color === selectedColor && v.size === selectedSize);
-    const selectedVariant = selectedVariants[0];
+    const colorPool = uniqueColors.length > 0
+      ? variants.filter(v => v.color === selectedColor)
+      : variants;
+    const hasSizesForColor = colorPool.some(v => v.size !== null);
+    const matchingVariants = hasSizesForColor
+      ? colorPool.filter(v => v.size === selectedSize)
+      : colorPool;
+    const selectedVariant = matchingVariants[0];
     if (!product || !selectedVariant) return;
     
     const basePrice = selectedVariant.product_view?.[0]?.price || 0;
@@ -113,13 +125,13 @@ export default function ProductPage() {
     const itemToAdd = {
       id: selectedVariant.article_id,
       name: product.name,
-      category: product.category,
+      category: product.categories?.name || product.category || null,
       price: finalPrice,
       originalPrice: activeDiscount > 0 ? basePrice : null,
       discountPercent: activeDiscount > 0 ? activeDiscount : 0,
       image: photos.length > 0 ? photos[0].url : null,
-      color: selectedColor,
-      size: selectedSize,
+      color: selectedVariant.color,
+      size: selectedVariant.size,
       slug: product.slug
     };
     
@@ -153,10 +165,16 @@ export default function ProductPage() {
   }
 
   const uniqueColors = [...new Set(variants.map(v => v.color).filter(Boolean))];
-  const availableSizes = variants.filter(v => v.color === selectedColor);
+  const availableSizes = uniqueColors.length > 0
+    ? variants.filter(v => v.color === selectedColor)
+    : variants;
+  const sizedVariants = availableSizes.filter(v => v.size !== null);
+  const hasSizes = sizedVariants.length > 0;
   
-  // Find all variants matching selected color and size
-  const selectedVariants = variants.filter(v => v.color === selectedColor && v.size === selectedSize);
+  // Find all variants matching selected color and size (or all for color if sizeless)
+  const selectedVariants = hasSizes
+    ? availableSizes.filter(v => v.size === selectedSize)
+    : availableSizes;
   const selectedVariant = selectedVariants[0]; // For adding to cart
   
   // Gather all availability info across matching variants
@@ -165,6 +183,8 @@ export default function ProductPage() {
   );
 
   const totalAvailabilityQty = availability.reduce((sum, view) => sum + (parseFloat(view?.quantity) || 0), 0);
+  const canShowAvailability = !hasSizes || Boolean(selectedSize);
+  const canAddToCart = Boolean(selectedVariant) && canShowAvailability && totalAvailabilityQty > 0;
 
   const displayPrice = selectedVariant?.product_view?.[0]?.price 
     || variants[0]?.product_view?.[0]?.price 
@@ -198,10 +218,12 @@ export default function ProductPage() {
                 "url": typeof window !== 'undefined' ? window.location.href : '',
                 "priceCurrency": "UAH",
                 "price": finalDisplayPrice || 0,
-                "availability": "https://schema.org/InStock",
+                "availability": totalAvailabilityQty > 0 || (hasSizes && !selectedSize)
+                  ? "https://schema.org/InStock"
+                  : "https://schema.org/OutOfStock",
                 "itemCondition": "https://schema.org/NewCondition"
               }
-            })}
+            }).replace(/</g, '\\u003c')}
           </script>
         </Helmet>
       )}
@@ -276,7 +298,7 @@ export default function ProductPage() {
 
         {/* Right Column - Info */}
         <div className="w-full md:w-2/5 flex flex-col">
-          <p className="text-sm text-text-light uppercase tracking-wider mb-2">{product.category}</p>
+          <p className="text-sm text-text-light uppercase tracking-wider mb-2">{product.categories?.name || product.category || ''}</p>
           <h1 className="text-4xl font-serif text-text mb-4">{product.name}</h1>
           <div className="mb-8">
             <div className="flex items-baseline gap-3 flex-wrap">
@@ -325,11 +347,11 @@ export default function ProductPage() {
           )}
 
           {/* Size Selection */}
-          {availableSizes.length > 0 && (
+          {hasSizes && (
             <div className="mb-8">
               <h3 className="font-medium text-text mb-3">Розмір: <span className="font-normal text-text-light">{selectedSize || 'Оберіть розмір'}</span></h3>
               <div className="flex flex-wrap gap-3">
-                {Object.values(availableSizes.reduce((acc, variant) => {
+                {Object.values(sizedVariants.reduce((acc, variant) => {
                   const key = variant.size;
                   const views = Array.isArray(variant.product_view) ? variant.product_view : [variant.product_view];
                   const qty = views.reduce((sum, view) => sum + (parseFloat(view?.quantity) || 0), 0);
@@ -369,7 +391,7 @@ export default function ProductPage() {
           )}
 
           {/* Availability */}
-          {selectedSize && (
+          {canShowAvailability && (
             <div className="mb-8 bg-surface border border-border/30 p-4 flex justify-between items-center">
               <span className="font-medium text-text text-sm uppercase tracking-wider">Наявність:</span>
               <span className={totalAvailabilityQty > 0 ? 'text-success font-medium' : 'text-danger font-medium'}>
@@ -390,17 +412,23 @@ export default function ProductPage() {
 
           {/* Add to cart */}
           <button 
-            disabled={!selectedSize || !selectedVariant || totalAvailabilityQty <= 0}
+            disabled={!canAddToCart}
             onClick={handleAddToCart}
             className={`w-full py-4 text-sm font-serif tracking-widest uppercase transition-colors ${
-              totalAvailabilityQty <= 0 || !selectedSize
+              !canAddToCart
                 ? 'bg-surface-muted text-text-light border border-border/20 cursor-not-allowed'
                 : added 
                   ? 'bg-success text-on-primary' 
                   : 'bg-primary text-on-primary hover:bg-primary-hover shadow-sm'
             }`}
           >
-            {totalAvailabilityQty <= 0 ? 'Немає в наявності' : added ? 'Додано в кошик ✓' : 'Додати в кошик'}
+            {hasSizes && !selectedSize
+              ? 'Оберіть розмір'
+              : totalAvailabilityQty <= 0
+                ? 'Немає в наявності'
+                : added
+                  ? 'Додано в кошик ✓'
+                  : 'Додати в кошик'}
           </button>
         </div>
       </div>

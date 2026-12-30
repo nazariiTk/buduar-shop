@@ -22,14 +22,16 @@ export default function Account() {
         return;
       }
       const [{ data: profile, error: profileError }, { data: orderData, error: ordersError }] = await Promise.all([
-        supabase.from('customers').select('id,source_id,customer_code,name,email,phone,address,discount_percent,total_spent,bonus,telegram_id,is_active').eq('auth_user_id', auth.user.id).single(),
+        supabase.from('customers').select('id,source_id,customer_code,name,email,phone,address,discount_percent,total_spent,bonus,telegram_id,is_active').eq('auth_user_id', auth.user.id).maybeSingle(),
         supabase.from('orders').select('*, order_items(*)').eq('user_id', auth.user.id).order('created_at', { ascending: false })
       ]);
+      if (profileError) console.error('Profile fetch error:', profileError);
+      if (ordersError) console.error('Orders fetch error:', ordersError);
       if (active) {
         setUser(auth.user);
         setCustomer(profile);
         setOrders(orderData || []);
-        setError(profileError?.message || ordersError?.message || '');
+        setError(profileError || ordersError ? 'Не вдалося повністю завантажити дані кабінету. Спробуйте оновити сторінку.' : '');
       }
       if (profile?.source_id) {
         const { data: salesData, error: salesError } = await supabase
@@ -37,9 +39,10 @@ export default function Account() {
           .select('*, customer_sale_items(*)')
           .eq('customer_source_id', profile.source_id)
           .order('document_date', { ascending: false });
+        if (salesError) console.error('Sales fetch error:', salesError);
         if (active) {
           setSales(salesData || []);
-          if (salesError) setError(salesError.message);
+          if (salesError) setError('Не вдалося завантажити історію покупок із бутиків.');
         }
       }
     }
@@ -257,7 +260,7 @@ export default function Account() {
                   {sale.customer_sale_items?.map((item) => (
                     <div key={item.id} className="flex justify-between items-start text-sm py-1">
                       <span className="text-text">
-                        {item.article_name || `Артикул №${item.article_id}`}
+                        {`Артикул №${item.article_id}`}
                       </span>
                       <span className="font-serif text-text-light whitespace-nowrap ml-4">
                         {item.quantity} × {formatPrice(item.unit_price)}

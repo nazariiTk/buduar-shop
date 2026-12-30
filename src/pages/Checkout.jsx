@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useCartStore } from '../store/useCartStore';
 import { supabase } from '../lib/supabase';
@@ -44,13 +44,38 @@ export default function Checkout() {
 
   const subtotal = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
 
+  const cityTimerRef = useRef(null);
+  const branchTimerRef = useRef(null);
+  const citySeqRef = useRef(0);
+  const branchSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (urlOrder && urlStatus === 'success') {
+      clearCart();
+    }
+  }, [urlOrder, urlStatus, clearCart]);
+
+  useEffect(() => {
+    return () => {
+      if (cityTimerRef.current) clearTimeout(cityTimerRef.current);
+      if (branchTimerRef.current) clearTimeout(branchTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     supabase
       .from('site_shops')
       .select('*')
       .eq('is_active', true)
       .order('sort_order')
-      .then(({ data }) => setShops(data || []));
+      .then(({ data, error }) => {
+        if (error) {
+          console.error('Error loading shops:', error);
+          return;
+        }
+        setShops(data || []);
+      })
+      .catch((err) => console.error('Error loading shops:', err));
   }, []);
 
   const handleInputChange = (e) => {
@@ -66,53 +91,68 @@ export default function Checkout() {
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  async function searchCities(query) {
-    if (query.length < 2) { setCities([]); return; }
-    setCityLoading(true);
-    try {
-      const { data, error } = await supabase.functions.invoke('nova-poshta', {
-        body: {
-          modelName: 'Address',
-          calledMethod: 'searchSettlements',
-          methodProperties: {
-            CityName: query,
-            Limit: 7,
-            Language: 'UA'
-          }
-        }
-      });
-      if (error) throw error;
-      const addresses = data?.data?.[0]?.Addresses || [];
-      setCities(addresses);
-    } catch (err) {
-      console.error(err);
-    } finally {
+  function searchCities(query) {
+    if (cityTimerRef.current) clearTimeout(cityTimerRef.current);
+    if (query.trim().length < 2) {
+      setCities([]);
       setCityLoading(false);
+      return;
     }
+
+    const seq = ++citySeqRef.current;
+    cityTimerRef.current = setTimeout(async () => {
+      setCityLoading(true);
+      try {
+        const { data, error } = await supabase.functions.invoke('nova-poshta', {
+          body: {
+            modelName: 'Address',
+            calledMethod: 'searchSettlements',
+            methodProperties: {
+              CityName: query.trim(),
+              Limit: 7,
+              Language: 'UA'
+            }
+          }
+        });
+        if (seq !== citySeqRef.current) return;
+        if (error) throw error;
+        const addresses = data?.data?.[0]?.Addresses || [];
+        setCities(addresses);
+      } catch (err) {
+        if (seq === citySeqRef.current) console.error(err);
+      } finally {
+        if (seq === citySeqRef.current) setCityLoading(false);
+      }
+    }, 300);
   }
 
-  async function loadBranches(cityRef, branchFilter = '') {
-    setBranchLoading(true);
-    try {
-      const { data, error } = await supabase.functions.invoke('nova-poshta', {
-        body: {
-          modelName: 'AddressGeneral',
-          calledMethod: 'getWarehouses',
-          methodProperties: {
-            SettlementRef: cityRef,
-            FindByString: branchFilter,
-            Limit: 20,
-            Language: 'UA'
+  function loadBranches(cityRef, branchFilter = '') {
+    if (branchTimerRef.current) clearTimeout(branchTimerRef.current);
+    const seq = ++branchSeqRef.current;
+    branchTimerRef.current = setTimeout(async () => {
+      setBranchLoading(true);
+      try {
+        const { data, error } = await supabase.functions.invoke('nova-poshta', {
+          body: {
+            modelName: 'AddressGeneral',
+            calledMethod: 'getWarehouses',
+            methodProperties: {
+              SettlementRef: cityRef,
+              FindByString: branchFilter.trim(),
+              Limit: 20,
+              Language: 'UA'
+            }
           }
-        }
-      });
-      if (error) throw error;
-      setBranches(data?.data || []);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setBranchLoading(false);
-    }
+        });
+        if (seq !== branchSeqRef.current) return;
+        if (error) throw error;
+        setBranches(data?.data || []);
+      } catch (err) {
+        if (seq === branchSeqRef.current) console.error(err);
+      } finally {
+        if (seq === branchSeqRef.current) setBranchLoading(false);
+      }
+    }, branchFilter ? 300 : 0);
   }
 
   const handleSubmit = async (e) => {
@@ -171,14 +211,36 @@ export default function Checkout() {
       });
 
       if (error || data?.error) {
-        alert(data?.error || 'Помилка при збереженні замовлення');
+        let errorMessage = data?.error || '';
+        if (!errorMessage && error?.context && typeof error.context.json === 'function') {
+          try {
+            const errBody = await error.context.json();
+            errorMessage = errBody?.error || '';
+          } catch {
+            // fallback below
+          }
+        }
+        alert(errorMessage || 'Помилка при збереженні замовлення');
         setIsSubmitting(false);
         return;
       }
 
       if (data?.payment_url) {
-        clearCart();
-        window.location.href = data.payment_url;
+        let parsedUrl;
+        try {
+          parsedUrl = new URL(data.payment_url);
+        } catch {
+          alert('Отримано некоректне посилання на оплату. Спробуйте пізніше.');
+          setIsSubmitting(false);
+          return;
+        }
+        if (parsedUrl.protocol !== 'https:') {
+          alert('Небезпечне посилання на оплату заблоковано.');
+          setIsSubmitting(false);
+          return;
+        }
+        // Не очищаємо кошик до повернення зі сторінки оплати
+        window.location.href = parsedUrl.href;
         return;
       }
 
@@ -215,7 +277,7 @@ export default function Checkout() {
           <BoudoirOrnament variant="divider" className="w-32 mx-auto mb-6 text-border" />
           <p className="text-text-light mb-8 font-body text-base leading-relaxed">
             {urlStatus === 'success'
-              ? 'Оплата пройшла успішно! Ваше замовлення прийнято в роботу. Наш консультант зв’яжеться з вами найближчим часом для узгодження відправки.'
+              ? 'Дякуємо! Ми очікуємо підтвердження оплати від банку. Щойно статус оновиться, наш консультант зв’яжеться з вами для узгодження відправки.'
               : 'Ваше замовлення успішно прийнято. Наш консультант зв’яжеться з вами найближчим часом для підтвердження деталей.'}
           </p>
           <Link

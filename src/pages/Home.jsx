@@ -12,26 +12,39 @@ export default function Home() {
   const [activeCategory, setActiveCategory] = useState(null);
 
   async function fetchPopular(categorySlug) {
-    // Query helper function
-    const getQuery = () => {
-      let query = supabase
-        .from('products')
-        // Using inner join on categories to filter by slug if provided
-        .select(`
-          *, 
-          product_photos(url, is_main), 
-          product_skus(article_id, is_main),
-          categories${categorySlug ? '!inner' : ''}(slug)
-        `)
-        .eq('is_active', true)
-        .order('created_at', { ascending: false });
-      
-      if (categorySlug) query = query.eq('categories.slug', categorySlug);
-      
-      return query;
-    };
+    let query = supabase
+      .from('products')
+      .select(`
+        *, 
+        product_photos(url, is_main), 
+        product_skus(article_id, is_main),
+        categories(slug)
+      `)
+      .eq('is_active', true)
+      .order('created_at', { ascending: false });
 
-    const { data } = await getQuery().limit(8);
+    if (categorySlug) {
+      const { data: allCats } = await supabase.from('categories').select('id, parent_id, slug');
+      const rootCat = allCats?.find(c => c.slug === categorySlug);
+      if (rootCat) {
+        const children = allCats.filter(c => c.parent_id === rootCat.id);
+        const grandchildren = allCats.filter(c => children.some(ch => ch.id === c.parent_id));
+        const catIds = [
+          rootCat.id,
+          ...children.map(c => c.id),
+          ...grandchildren.map(c => c.id),
+        ];
+        query = query.in('category_id', catIds);
+      } else {
+        return [];
+      }
+    }
+
+    const { data, error } = await query.limit(8);
+    if (error) {
+      console.error('Error loading popular products:', error);
+      return [];
+    }
     let fetchedProducts = data || [];
 
     // 3. Збагачуємо даними цін
@@ -47,6 +60,7 @@ export default function Home() {
         const { data: priceData } = await supabase
           .from('product_view')
           .select('article_id, price')
+          .eq('is_deleted', false)
           .in('article_id', articleIds);
           
         if (priceData) {
@@ -119,7 +133,7 @@ export default function Home() {
               },
               "query-input": "required name=search_term_string"
             }
-          })}
+          }).replace(/</g, '\\u003c')}
         </script>
         <script type="application/ld+json">
           {JSON.stringify({
@@ -134,7 +148,7 @@ export default function Home() {
               "addressLocality": "Трускавець",
               "addressCountry": "UA"
             }
-          })}
+          }).replace(/</g, '\\u003c')}
         </script>
       </Helmet>
       {/* Hero Section */}
@@ -218,7 +232,7 @@ export default function Home() {
               loading ? 'opacity-50 pointer-events-none' : 'opacity-100'
             }`}>
               {(loading ? previousProducts : products).map(product => (
-                <ProductCard key={product.id || product.group_id} product={product} />
+                <ProductCard key={product.id} product={product} />
               ))}
             </div>
           )}

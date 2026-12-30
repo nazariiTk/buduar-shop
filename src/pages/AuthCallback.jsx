@@ -8,32 +8,54 @@ export default function AuthCallback() {
 
   useEffect(() => {
     let active = true;
+    let settled = false;
 
-    async function completeAuth() {
-      const { data, error: sessionError } = await supabase.auth.getSession();
-      if (!active) return;
+    const finish = (session) => {
+      if (!active || settled) return;
+      if (session) {
+        settled = true;
+        navigate('/account', { replace: true });
+      }
+    };
 
-      if (sessionError || !data.session) {
-        setError(sessionError?.message || 'Не вдалося підтвердити email.');
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session) finish(session);
+    });
+
+    supabase.auth.getSession().then(({ data, error: sessionError }) => {
+      if (!active || settled) return;
+      if (sessionError) {
+        settled = true;
+        setError('Не вдалося підтвердити email. Спробуйте ще раз.');
         return;
       }
+      if (data.session) {
+        finish(data.session);
+      }
+    });
 
-      navigate('/account', { replace: true });
-    }
+    const timeoutId = setTimeout(() => {
+      if (!active || settled) return;
+      settled = true;
+      setError('Не вдалося підтвердити email. Посилання може бути застарілим.');
+    }, 5000);
 
-    completeAuth();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      clearTimeout(timeoutId);
+      subscription.unsubscribe();
+    };
   }, [navigate]);
 
   return (
     <div className="max-w-xl mx-auto px-4 py-16 text-center">
       {error ? (
         <>
-          <h1 className="text-2xl font-serif mb-4">Помилка підтвердження</h1>
-          <p className="text-red-600">{error}</p>
+          <h1 className="text-2xl font-serif text-text mb-4">Помилка підтвердження</h1>
+          <p className="text-danger">{error}</p>
         </>
       ) : (
-        <p className="text-lg">Підтверджуємо email...</p>
+        <p className="text-lg text-text-light">Підтверджуємо email...</p>
       )}
     </div>
   );
