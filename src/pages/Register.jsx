@@ -62,32 +62,35 @@ export default function Register() {
 
         <form onSubmit={submit} className="space-y-4">
           {[
-            ['name', 'Ім’я та прізвище', 'text', 'Олена Коваль'],
+            ['name', 'Ім’я та прізвище (необов’язково)', 'text', 'Олена Коваль'],
             ['phone', 'Телефон', 'tel', '+380...'],
             ['address', 'Адреса доставки (необов’язково)', 'text', 'м. Львів, вул. ...'],
             ['email', 'Email', 'email', 'name@example.com'],
             ['password', 'Пароль', 'password', '••••••••']
-          ].map(([name, label, type, placeholder]) => (
-            <div key={name}>
-              <label className="block text-xs uppercase tracking-wider text-text-light mb-1.5">
-                {label} {name !== 'address' && '*'}
-              </label>
-              <input
-                name={name}
-                type={type}
-                required={name !== 'address'}
-                value={form[name]}
-                onChange={update}
-                placeholder={placeholder}
-                className="w-full bg-background border border-border/40 text-text placeholder:text-text-light/40 px-4 py-2.5 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary focus-visible:outline-primary"
-              />
-              {name === 'phone' && (
-                <p className="text-xs text-text-light mt-1">
-                  Після реєстрації підтвердіть номер у Telegram в Особистому кабінеті, щоб підключити дисконтну картку 1С та історію покупок.
-                </p>
-              )}
-            </div>
-          ))}
+          ].map(([name, label, type, placeholder]) => {
+            const isRequired = name !== 'address' && name !== 'name';
+            return (
+              <div key={name}>
+                <label className="block text-xs uppercase tracking-wider text-text-light mb-1.5">
+                  {label} {isRequired && '*'}
+                </label>
+                <input
+                  name={name}
+                  type={type}
+                  required={isRequired}
+                  value={form[name]}
+                  onChange={update}
+                  placeholder={placeholder}
+                  className="w-full bg-background border border-border/40 text-text placeholder:text-text-light/40 px-4 py-2.5 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary focus-visible:outline-primary"
+                />
+                {name === 'phone' && (
+                  <p className="text-xs text-text-light mt-1">
+                    Після реєстрації підтвердіть номер у Telegram в Особистому кабінеті, щоб підключити дисконтну картку 1С та історію покупок.
+                  </p>
+                )}
+              </div>
+            );
+          })}
 
           {error && (
             <div className="p-3 bg-danger/10 border border-danger/30 text-danger text-sm">
