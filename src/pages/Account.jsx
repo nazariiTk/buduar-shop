@@ -21,28 +21,29 @@ export default function Account() {
         navigate('/login', { replace: true });
         return;
       }
-      const [{ data: profile, error: profileError }, { data: orderData, error: ordersError }] = await Promise.all([
+      const [
+        { data: profile, error: profileError },
+        { data: orderData, error: ordersError },
+        { data: salesData, error: salesError }
+      ] = await Promise.all([
         supabase.from('customers').select('id,source_id,customer_code,name,email,phone,address,discount_percent,total_spent,bonus,telegram_id,is_active').eq('auth_user_id', auth.user.id).maybeSingle(),
-        supabase.from('orders').select('*, order_items(*)').eq('user_id', auth.user.id).order('created_at', { ascending: false })
+        supabase.from('orders').select('*, order_items(*)').eq('user_id', auth.user.id).order('created_at', { ascending: false }),
+        supabase.rpc('get_my_offline_sales')
       ]);
       if (profileError) console.error('Profile fetch error:', profileError);
       if (ordersError) console.error('Orders fetch error:', ordersError);
+      if (salesError) console.error('Sales fetch error:', salesError);
       if (active) {
         setUser(auth.user);
         setCustomer(profile);
         setOrders(orderData || []);
-        setError(profileError || ordersError ? 'Не вдалося повністю завантажити дані кабінету. Спробуйте оновити сторінку.' : '');
-      }
-      if (profile?.source_id) {
-        const { data: salesData, error: salesError } = await supabase
-          .from('customer_sales')
-          .select('*, customer_sale_items(*)')
-          .eq('customer_source_id', profile.source_id)
-          .order('document_date', { ascending: false });
-        if (salesError) console.error('Sales fetch error:', salesError);
-        if (active) {
-          setSales(salesData || []);
-          if (salesError) setError('Не вдалося завантажити історію покупок із бутиків.');
+        setSales(Array.isArray(salesData) ? salesData : []);
+        if (profileError || ordersError) {
+          setError('Не вдалося повністю завантажити дані кабінету. Спробуйте оновити сторінку.');
+        } else if (salesError) {
+          setError('Не вдалося завантажити історію покупок із бутиків.');
+        } else {
+          setError('');
         }
       }
     }
@@ -248,22 +249,38 @@ export default function Account() {
                       Чек №{sale.document_number || sale.source_id}
                     </span>
                     <span className="text-xs uppercase tracking-wider px-2 py-0.5 bg-surface-muted border border-border/30 text-text-light">
-                      Бутик
+                      {sale.shop_name || 'Бутик'}
                     </span>
                   </div>
                   <span className="text-xs text-text-light">
-                    {sale.document_date || '—'}
+                    {sale.document_date
+                      ? new Date(sale.document_date).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' })
+                      : '—'}
                   </span>
                 </div>
 
                 <div className="space-y-2 mb-4">
-                  {sale.customer_sale_items?.map((item) => (
+                  {(sale.items || []).map((item) => (
                     <div key={item.id} className="flex justify-between items-start text-sm py-1">
-                      <span className="text-text">
-                        {`Товар №${item.article_id}`}
-                      </span>
+                      <div>
+                        {item.product_slug ? (
+                          <Link
+                            to={`/product/${item.product_slug}`}
+                            className="text-text font-medium hover:text-primary hover:underline underline-offset-4 transition-colors"
+                          >
+                            {item.item_name}
+                          </Link>
+                        ) : (
+                          <span className="text-text">{item.item_name}</span>
+                        )}
+                        {Number(item.discount_percent) > 0 && (
+                          <span className="text-xs text-primary ml-2">
+                            (-{Number(item.discount_percent)}%)
+                          </span>
+                        )}
+                      </div>
                       <span className="font-serif text-text-light whitespace-nowrap ml-4">
-                        {item.quantity} × {formatPrice(item.unit_price)}
+                        {Number(item.quantity || 1)} × {formatPrice(item.unit_price)}
                       </span>
                     </div>
                   ))}

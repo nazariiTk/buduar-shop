@@ -16,6 +16,13 @@ export default function Register() {
     event.preventDefault();
     setError('');
     setMessage('');
+
+    const phoneDigits = form.phone.replace(/\D/g, '');
+    if (phoneDigits.length < 9 || phoneDigits.length > 12) {
+      setError('Вкажіть коректний номер телефону (наприклад, +380971234567 або 0971234567).');
+      return;
+    }
+
     setLoading(true);
     const { data, error: signUpError } = await supabase.auth.signUp({
       email: form.email,
@@ -74,6 +81,11 @@ export default function Register() {
                 placeholder={placeholder}
                 className="w-full bg-background border border-border/40 text-text placeholder:text-text-light/40 px-4 py-2.5 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary focus-visible:outline-primary"
               />
+              {name === 'phone' && (
+                <p className="text-xs text-text-light mt-1">
+                  Якщо ви вже маєте дисконтну картку в бутиках «Будуар», вкажіть її номер телефону — знижка та історія покупок підтягнуться автоматично.
+                </p>
+              )}
             </div>
           ))}
 
