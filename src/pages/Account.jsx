@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import BoudoirOrnament from '../components/BoudoirOrnament';
+import TelegramPhoneVerification from '../components/TelegramPhoneVerification';
 import { formatPrice } from '../utils/format';
-import { User, LogOut, ShoppingBag, Store, Tag, Sparkles } from 'lucide-react';
+import { User, LogOut, ShoppingBag, Store, Tag, Sparkles, ShieldCheck } from 'lucide-react';
 
 export default function Account() {
   const navigate = useNavigate();
@@ -13,43 +14,56 @@ export default function Account() {
   const [sales, setSales] = useState([]);
   const [error, setError] = useState('');
 
+  const refreshAccount = useCallback(async () => {
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth.user) {
+      navigate('/login', { replace: true });
+      return;
+    }
+    const [
+      { data: profile, error: profileError },
+      { data: orderData, error: ordersError },
+      { data: salesData, error: salesError }
+    ] = await Promise.all([
+      supabase
+        .from('customers')
+        .select('id,source_id,customer_code,name,email,phone,address,discount_percent,total_spent,bonus,telegram_id,telegram_username,phone_verified_at,is_active')
+        .eq('auth_user_id', auth.user.id)
+        .maybeSingle(),
+      supabase.from('orders').select('*, order_items(*)').eq('user_id', auth.user.id).order('created_at', { ascending: false }),
+      supabase.rpc('get_my_offline_sales')
+    ]);
+    if (profileError) console.error('Profile fetch error:', profileError);
+    if (ordersError) console.error('Orders fetch error:', ordersError);
+    if (salesError) console.error('Sales fetch error:', salesError);
+
+    setUser(auth.user);
+    setCustomer(profile);
+    setOrders(orderData || []);
+    setSales(Array.isArray(salesData) ? salesData : []);
+    if (profileError || ordersError) {
+      setError('Не вдалося повністю завантажити дані кабінету. Спробуйте оновити сторінку.');
+    } else if (salesError) {
+      setError('Не вдалося завантажити історію покупок із бутиків.');
+    } else {
+      setError('');
+    }
+  }, [navigate]);
+
   useEffect(() => {
     let active = true;
-    async function load() {
+    async function initialLoad() {
       const { data: auth } = await supabase.auth.getUser();
+      if (!active) return;
       if (!auth.user) {
         navigate('/login', { replace: true });
         return;
       }
-      const [
-        { data: profile, error: profileError },
-        { data: orderData, error: ordersError },
-        { data: salesData, error: salesError }
-      ] = await Promise.all([
-        supabase.from('customers').select('id,source_id,customer_code,name,email,phone,address,discount_percent,total_spent,bonus,telegram_id,is_active').eq('auth_user_id', auth.user.id).maybeSingle(),
-        supabase.from('orders').select('*, order_items(*)').eq('user_id', auth.user.id).order('created_at', { ascending: false }),
-        supabase.rpc('get_my_offline_sales')
-      ]);
-      if (profileError) console.error('Profile fetch error:', profileError);
-      if (ordersError) console.error('Orders fetch error:', ordersError);
-      if (salesError) console.error('Sales fetch error:', salesError);
-      if (active) {
-        setUser(auth.user);
-        setCustomer(profile);
-        setOrders(orderData || []);
-        setSales(Array.isArray(salesData) ? salesData : []);
-        if (profileError || ordersError) {
-          setError('Не вдалося повністю завантажити дані кабінету. Спробуйте оновити сторінку.');
-        } else if (salesError) {
-          setError('Не вдалося завантажити історію покупок із бутиків.');
-        } else {
-          setError('');
-        }
-      }
+      await refreshAccount();
     }
-    load();
+    initialLoad();
     return () => { active = false; };
-  }, [navigate]);
+  }, [navigate, refreshAccount]);
 
   async function logout() {
     await supabase.auth.signOut();
@@ -135,6 +149,10 @@ export default function Account() {
         </div>
       </div>
 
+      {customer && !customer.phone_verified_at && (
+        <TelegramPhoneVerification customer={customer} onRefresh={refreshAccount} />
+      )}
+
       {/* Секція: Персональні дані */}
       <section className="bg-surface border border-border/40 p-6 sm:p-8 mb-10 relative">
         <BoudoirOrnament variant="corner" className="w-6 h-6 text-border/60 absolute top-2 left-2 pointer-events-none" />
@@ -160,7 +178,15 @@ export default function Account() {
           </div>
           <div>
             <span className="block text-xs uppercase tracking-wider text-text-light mb-1">Телефон</span>
-            <p className="text-text">{customer?.phone || '—'}</p>
+            <p className="text-text flex flex-wrap items-center gap-2">
+              <span>{customer?.phone || '—'}</span>
+              {customer?.phone_verified_at && (
+                <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 bg-success/10 border border-success/30 text-success">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Підтверджено
+                </span>
+              )}
+            </p>
           </div>
           <div>
             <span className="block text-xs uppercase tracking-wider text-text-light mb-1">Основна адреса</span>
@@ -168,7 +194,13 @@ export default function Account() {
           </div>
           <div>
             <span className="block text-xs uppercase tracking-wider text-text-light mb-1">Telegram</span>
-            <p className="text-text">{customer?.telegram_id ? `@${customer.telegram_id}` : '—'}</p>
+            <p className="text-text">
+              {customer?.telegram_username
+                ? `@${customer.telegram_username}`
+                : customer?.telegram_id
+                  ? 'Підключено'
+                  : '—'}
+            </p>
           </div>
         </div>
       </section>
