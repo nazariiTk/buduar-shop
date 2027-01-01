@@ -15,6 +15,7 @@ import {
 export default function ProductPage() {
   const { slug } = useParams();
   const addItem = useCartStore(state => state.addItem);
+  const cartItems = useCartStore(state => state.items);
 
   const [product, setProduct] = useState(null);
   const [photos, setPhotos] = useState([]);
@@ -233,8 +234,24 @@ export default function ProductPage() {
     }, {})
   );
 
+  const selectedVariantStock = selectedVariant
+    ? Math.max(
+      0,
+      Math.floor(
+        (Array.isArray(selectedVariant.product_view) ? selectedVariant.product_view : [selectedVariant.product_view])
+          .filter(Boolean)
+          .reduce((sum, view) => sum + (parseFloat(view?.quantity) || 0), 0)
+      )
+    )
+    : 0;
+
+  const cartQtyForSelected = selectedVariant
+    ? (cartItems.find(item => item.id === selectedVariant.article_id)?.quantity || 0)
+    : 0;
+
   const canShowAvailability = !hasSizes || Boolean(selectedSize);
-  const canAddToCart = Boolean(selectedVariant) && canShowAvailability && totalAvailabilityQty > 0;
+  const canAddToCart = Boolean(selectedVariant) && canShowAvailability && selectedVariantStock > 0;
+  const reachedCartLimit = canShowAvailability && selectedVariantStock > 0 && cartQtyForSelected >= selectedVariantStock;
 
   const displayPrice =
     selectedVariant?.product_view?.[0]?.price ||
@@ -252,7 +269,7 @@ export default function ProductPage() {
   };
 
   const handleAddToCart = () => {
-    if (!product || !selectedVariant || !canAddToCart) return;
+    if (!product || !selectedVariant || !canAddToCart || reachedCartLimit) return;
 
     const basePrice = selectedVariant.product_view?.[0]?.price || displayPrice || 0;
     const discount = getActiveDiscountPercent(product);
@@ -269,6 +286,7 @@ export default function ProductPage() {
       color: selectedVariant.color,
       size: selectedVariant.size,
       slug: product.slug,
+      maxStock: selectedVariantStock,
     });
     setAdded(true);
     setTimeout(() => setAdded(false), 2000);
@@ -521,10 +539,10 @@ export default function ProductPage() {
           <div className="mb-6 max-w-md">
             <button
               type="button"
-              disabled={!canAddToCart}
+              disabled={!canAddToCart || reachedCartLimit}
               onClick={handleAddToCart}
               className={`w-full py-3.5 px-6 text-xs sm:text-sm font-serif tracking-widest uppercase transition-colors flex items-center justify-center gap-2 ${
-                !canAddToCart
+                !canAddToCart || reachedCartLimit
                   ? 'bg-surface-muted text-text-light border border-border/30 cursor-not-allowed'
                   : added
                     ? 'bg-success text-on-primary'
@@ -533,8 +551,10 @@ export default function ProductPage() {
             >
               {hasSizes && !selectedSize ? (
                 'Оберіть розмір'
-              ) : totalAvailabilityQty <= 0 ? (
+              ) : selectedVariantStock <= 0 ? (
                 'Немає в наявності'
+              ) : reachedCartLimit ? (
+                `У кошику максимум (${selectedVariantStock} шт.)`
               ) : added ? (
                 <>
                   <Check className="w-4 h-4" />
@@ -544,6 +564,16 @@ export default function ProductPage() {
                 'Додати в кошик'
               )}
             </button>
+            {reachedCartLimit && (
+              <div className="mt-2.5 text-center sm:text-left">
+                <Link
+                  to="/cart"
+                  className="text-xs font-serif uppercase tracking-widest text-primary hover:underline underline-offset-4 focus-visible:outline-primary"
+                >
+                  Перейти до кошика →
+                </Link>
+              </div>
+            )}
           </div>
 
           {/* Лаконічні деталі товару без перевантаження сторінки */}

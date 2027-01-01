@@ -103,4 +103,46 @@ describe('useCartStore', () => {
     expect(totalCount).toBe(6);
     expect(totalAmount).toBe(11850);
   });
+
+  it('caps quantity at maxStock when adding an item repeatedly', () => {
+    const product = { id: 10, name: 'Футболка', price: 950, maxStock: 2 };
+    useCartStore.getState().addItem(product);
+    useCartStore.getState().addItem(product);
+    useCartStore.getState().addItem(product);
+
+    const items = useCartStore.getState().items;
+    expect(items).toHaveLength(1);
+    expect(items[0].quantity).toBe(2);
+    expect(items[0].maxStock).toBe(2);
+  });
+
+  it('ignores adding an out-of-stock item (maxStock = 0)', () => {
+    useCartStore.getState().addItem({ id: 11, name: 'Халат', price: 2400, maxStock: 0 });
+    expect(useCartStore.getState().items).toEqual([]);
+  });
+
+  it('clamps updateQuantity between 1 and maxStock', () => {
+    useCartStore.getState().addItem({ id: 12, name: 'Майка', price: 700, maxStock: 3 });
+
+    useCartStore.getState().updateQuantity(12, 10);
+    expect(useCartStore.getState().items[0].quantity).toBe(3);
+
+    useCartStore.getState().updateQuantity(12, 0);
+    expect(useCartStore.getState().items[0].quantity).toBe(1);
+
+    useCartStore.getState().updateQuantity(12, -5);
+    expect(useCartStore.getState().items[0].quantity).toBe(1);
+  });
+
+  it('syncStockLimits updates maxStock and clamps oversized quantities', () => {
+    useCartStore.getState().addItem({ id: 20, name: 'Топ', price: 600 });
+    useCartStore.getState().updateQuantity(20, 5);
+    useCartStore.getState().addItem({ id: 21, name: 'Шорти', price: 500 });
+
+    useCartStore.getState().syncStockLimits({ 20: 2, 21: 0 });
+
+    const items = useCartStore.getState().items;
+    expect(items.find((i) => i.id === 20)).toMatchObject({ quantity: 2, maxStock: 2 });
+    expect(items.find((i) => i.id === 21)).toMatchObject({ quantity: 1, maxStock: 0 });
+  });
 });
