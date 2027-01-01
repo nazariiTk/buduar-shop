@@ -9,9 +9,9 @@ export function getName(item) {
 export function formatPrice(value) {
   const num = Number(value);
   if (!Number.isFinite(num) || num <= 0) {
-    return '0 ₴';
+    return '0\u00A0₴';
   }
-  return `${priceFormatter.format(num)} ₴`;
+  return `${priceFormatter.format(num)}\u00A0₴`;
 }
 
 export function getActiveDiscountPercent(product, now = new Date()) {

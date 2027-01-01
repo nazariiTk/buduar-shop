@@ -110,7 +110,7 @@ export default function Catalog() {
       try {
         let query = supabase
           .from('products')
-          .select('*, product_photos(url, is_main), product_skus(article_id, is_main)', { count: 'exact' })
+          .select('*, product_photos(url, is_main), product_skus(article_id, is_main), brands(name, name_cyrillic)', { count: 'exact' })
           .eq('is_active', true)
           .order('created_at', { ascending: false })
           .order('id', { ascending: false })
@@ -118,7 +118,19 @@ export default function Catalog() {
 
         const safeSearch = searchQuery.replace(/[,%()\\*]/g, '').trim();
         if (safeSearch.length >= 2) {
-          query = query.or(`name.ilike.%${safeSearch}%,keywords.ilike.%${safeSearch}%`);
+          const qLower = safeSearch.toLowerCase();
+          const matchedBrandIds = filterBrands
+            .filter(b =>
+              b.name?.toLowerCase().includes(qLower) ||
+              b.name_cyrillic?.toLowerCase().includes(qLower)
+            )
+            .map(b => b.id);
+          const brandClause = matchedBrandIds.length > 0
+            ? `,brand_id.in.(${matchedBrandIds.join(',')})`
+            : '';
+          query = query.or(
+            `name.ilike.%${safeSearch}%,keywords.ilike.%${safeSearch}%,base_article_code.ilike.%${safeSearch}%${brandClause}`
+          );
         } else if (selectedCategory) {
           // Знаходимо всіх нащадків обраної категорії
           const allCategories = categories;
@@ -287,7 +299,7 @@ export default function Catalog() {
 
     fetchProducts();
     return () => { cancelled = true; };
-  }, [selectedCategory, categoriesLoading, categories, page, searchQuery, selectedSizes, selectedColors, selectedBrands, priceRange, onlyDiscounted]);
+  }, [selectedCategory, categoriesLoading, categories, page, searchQuery, selectedSizes, selectedColors, selectedBrands, priceRange, onlyDiscounted, filterBrands]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">

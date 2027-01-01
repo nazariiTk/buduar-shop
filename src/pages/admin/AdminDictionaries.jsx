@@ -50,7 +50,7 @@ export default function AdminDictionaries() {
 
   const handleCreateNew = () => {
     setEditingId('new');
-    if (activeTab === 'brands') setEditForm({ name: '' });
+    if (activeTab === 'brands') setEditForm({ name: '', name_cyrillic: '' });
     if (activeTab === 'colors') setEditForm({ name: '', hex: '#ffffff' });
     if (activeTab === 'sizes') setEditForm({ name: '', size_type: 'standard', sort_order: 0 });
     if (activeTab === 'materials') setEditForm({ name: '', sort_order: 0 });
@@ -68,7 +68,10 @@ export default function AdminDictionaries() {
       let payload;
 
       if (activeTab === 'brands') {
-        payload = { name: trimmedName };
+        payload = {
+          name: trimmedName,
+          name_cyrillic: editForm.name_cyrillic?.trim() || null,
+        };
         if (editingId === 'new') payload.slug = generateSlug(trimmedName);
       } else if (activeTab === 'colors') {
         payload = { name: trimmedName, hex: editForm.hex || '#ffffff' };
@@ -115,7 +118,7 @@ export default function AdminDictionaries() {
   };
 
   const renderTableHeaders = () => {
-    if (activeTab === 'brands') return <th className="p-4">Назва</th>;
+    if (activeTab === 'brands') return <><th className="p-4">Оригінальна назва</th><th className="p-4">Кирилицею (для пошуку)</th></>;
     if (activeTab === 'colors') return <><th className="p-4">Назва</th><th className="p-4">HEX-код</th></>;
     if (activeTab === 'sizes') return <><th className="p-4">Значення</th><th className="p-4">Тип</th><th className="p-4">Сортування</th></>;
     if (activeTab === 'materials') return <><th className="p-4">Назва</th><th className="p-4">Сортування</th></>;
@@ -127,10 +130,28 @@ export default function AdminDictionaries() {
         <td colSpan="5" className="p-4">
           <div className="flex flex-wrap gap-4 items-end">
             {activeTab === 'brands' && (
-              <div className="flex-1 min-w-[200px]">
-                <label className="block text-xs font-medium text-text-light mb-1">Назва бренду</label>
-                <input type="text" value={editForm.name || ''} onChange={e => setEditForm({...editForm, name: e.target.value})} className="w-full border border-border/40 rounded px-3 py-2 text-sm bg-background text-text focus:outline-none focus:border-primary" />
-              </div>
+              <>
+                <div className="flex-1 min-w-[200px]">
+                  <label className="block text-xs font-medium text-text-light mb-1">Оригінальна назва бренду</label>
+                  <input
+                    type="text"
+                    placeholder="Напр.: Marc & André, Jadea, Enrico Coveri"
+                    value={editForm.name || ''}
+                    onChange={e => setEditForm({ ...editForm, name: e.target.value })}
+                    className="w-full border border-border/40 rounded px-3 py-2 text-sm bg-background text-text focus:outline-none focus:border-primary"
+                  />
+                </div>
+                <div className="flex-1 min-w-[200px]">
+                  <label className="block text-xs font-medium text-text-light mb-1">Кирилицею (для пошуку)</label>
+                  <input
+                    type="text"
+                    placeholder="Напр.: Марк Андре, Джадеа, Енріко Ковері"
+                    value={editForm.name_cyrillic || ''}
+                    onChange={e => setEditForm({ ...editForm, name_cyrillic: e.target.value })}
+                    className="w-full border border-border/40 rounded px-3 py-2 text-sm bg-background text-text focus:outline-none focus:border-primary"
+                  />
+                </div>
+              </>
             )}
 
             {activeTab === 'colors' && (
@@ -202,7 +223,12 @@ export default function AdminDictionaries() {
   const renderRow = (item) => {
     return (
       <tr key={item.id} className="border-b border-border/20 hover:bg-surface-muted/30 transition-colors">
-        {activeTab === 'brands' && <td className="p-4 font-medium text-text">{item.name}</td>}
+        {activeTab === 'brands' && (
+          <>
+            <td className="p-4 font-medium text-text">{item.name}</td>
+            <td className="p-4 text-sm text-text-light">{item.name_cyrillic || '—'}</td>
+          </>
+        )}
         
         {activeTab === 'colors' && (
           <>

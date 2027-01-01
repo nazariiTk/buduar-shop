@@ -18,7 +18,8 @@ export default function Home() {
         *, 
         product_photos(url, is_main), 
         product_skus(article_id, is_main),
-        categories(slug)
+        categories(slug),
+        brands(name, name_cyrillic)
       `)
       .eq('is_active', true)
       .order('created_at', { ascending: false });

@@ -34,34 +34,34 @@ describe('getName', () => {
 });
 
 describe('formatPrice', () => {
-  it('formats positive numbers with currency symbol', () => {
-    expect(formatPrice(1250)).toMatch(/^1[\s\u00A0]250 ₴$/);
+  it('formats positive numbers with non-breaking space before currency symbol', () => {
+    expect(formatPrice(1250)).toMatch(/^1[\s\u00A0]250\u00A0₴$/);
     expect(formatPrice(1250).replace(/\u00A0/g, ' ')).toBe('1 250 ₴');
-    expect(formatPrice(99)).toBe('99 ₴');
+    expect(formatPrice(99)).toBe('99\u00A0₴');
   });
 
   it('formats numeric strings correctly', () => {
-    expect(formatPrice('500')).toBe('500 ₴');
+    expect(formatPrice('500')).toBe('500\u00A0₴');
     expect(formatPrice('2500').replace(/\u00A0/g, ' ')).toBe('2 500 ₴');
   });
 
-  it('returns "0 ₴" for zero', () => {
-    expect(formatPrice(0)).toBe('0 ₴');
-    expect(formatPrice('0')).toBe('0 ₴');
+  it('returns "0\\u00A0₴" for zero', () => {
+    expect(formatPrice(0)).toBe('0\u00A0₴');
+    expect(formatPrice('0')).toBe('0\u00A0₴');
   });
 
-  it('returns "0 ₴" for negative values', () => {
-    expect(formatPrice(-100)).toBe('0 ₴');
-    expect(formatPrice('-50')).toBe('0 ₴');
+  it('returns "0\\u00A0₴" for negative values', () => {
+    expect(formatPrice(-100)).toBe('0\u00A0₴');
+    expect(formatPrice('-50')).toBe('0\u00A0₴');
   });
 
-  it('returns "0 ₴" for non-finite and invalid inputs', () => {
-    expect(formatPrice(null)).toBe('0 ₴');
-    expect(formatPrice(undefined)).toBe('0 ₴');
-    expect(formatPrice(NaN)).toBe('0 ₴');
-    expect(formatPrice(Infinity)).toBe('0 ₴');
-    expect(formatPrice('invalid')).toBe('0 ₴');
-    expect(formatPrice('')).toBe('0 ₴');
+  it('returns "0\\u00A0₴" for non-finite and invalid inputs', () => {
+    expect(formatPrice(null)).toBe('0\u00A0₴');
+    expect(formatPrice(undefined)).toBe('0\u00A0₴');
+    expect(formatPrice(NaN)).toBe('0\u00A0₴');
+    expect(formatPrice(Infinity)).toBe('0\u00A0₴');
+    expect(formatPrice('invalid')).toBe('0\u00A0₴');
+    expect(formatPrice('')).toBe('0\u00A0₴');
   });
 });
 

@@ -273,27 +273,42 @@ export default function AdminProducts() {
       }
       
       const variantsText = uniqueVariants.map(v => `- id: ${v.article_id}, назва: ${v.text_name}`).join('\n');
+      const availableBrands = brands
+        .map(b => (b.name_cyrillic ? `${b.name} (${b.name_cyrillic})` : b.name))
+        .join(', ');
       const availableColors = colors.map(c => c.name).join(', ');
       const availableSizes = sizes.map(s => s.name).join(', ');
 
-      const promptText = `Розбери групу товарів магазину білизни та одягу.
+      const promptText = `Розбери картку товару магазину білизни та одягу «Будуар».
 Код товару: ${article.code}
 
 У нас є такі унікальні артикули (варіанти) для цього коду:
 ${variantsText}
 
+Доступні бренди в базі: ${availableBrands}
 Доступні кольори в базі: ${availableColors}
 Доступні розміри в базі: ${availableSizes}
 
-Зістав кожен варіант ТІЛЬКИ з доступними кольорами та розмірами з наданого списку. Якщо точного збігу немає, поверни null.
+Зістав бренд, а також кожен варіант ТІЛЬКИ з доступними брендами, кольорами та розмірами з наданих списків. Якщо точного збігу немає, поверни null.
 
-Згенеруй також привабливий SEO-опис товару на 2-3 речення, використовуючи розпізнані характеристики (бренд, тип).
+Правила для поля "base_name" (назви картки товару):
+1. Звичайний літературний регістр українською мовою — ЖОДНОГО CAPS LOCK.
+2. НЕ дублюй назву бренду в "base_name" (на сайті бренд виводиться окремим рядком над назвою).
+3. НЕ додавай у "base_name" колір або розмір.
+4. Формула: "[Для кого + Тип виробу / крій українською] [Код моделі в кінці]".
+   Приклади правильних "base_name":
+   - "Чоловіча футболка з круглим вирізом ET1000"
+   - "Чоловічі труси-боксери EB1002"
+   - "Жіночі бавовняні трусики-сліпи 503"
+   - "Жіночий купальник L1705"
+
+Згенеруй також привабливий SEO-опис товару на 2-3 речення, використовуючи розпізнані характеристики (бренд, тип), а в "keywords" додай українські синоніми, код моделі та назву бренду як латиницею, так і кирилицею.
 
 Поверни ТІЛЬКИ JSON без жодного тексту навколо:
 {
-  "brand_name": "назва бренду як є в назві товару або null",
+  "brand_name": "оригінальна назва бренду зі списку доступних брендів або null",
   "product_type": "тип товару українською (піжама/бюстгальтер/труси/купальник/халат/майка/блуза/боді/комплект/шорти/футболка/іграшка тощо)",
-  "base_name": "назва для покупця без розміру і кольору",
+  "base_name": "охайна назва картки товару за формулою вище",
   "description": "текст SEO-опису",
   "category_slug": "обери одне: bras/panties/sets/bodysuits/pajamas/robes/nightgowns/swimsuits/bikinis/swim-tunics/towels/hats/sunglasses/flip-flops/suitcases/bags/kids-lingerie/kids-pajamas/kids-swimwear/toys",
   "keywords": "українські ключові слова через кому (синоніми, матеріал, призначення, стать)",
@@ -347,11 +362,16 @@ ${variantsText}
       const clean = text.replace(/```json|```/g, '').trim();
       const parsedData = JSON.parse(clean);
 
-      // Знайти бренд по назві
+      // Знайти бренд по оригінальній або кириличній назві (без автостворення)
       if (parsedData.brand_name) {
-        const found = brands.find(b => 
-          b.name.toLowerCase() === parsedData.brand_name.toLowerCase()
-        );
+        const rawBrand = parsedData.brand_name.trim().toLowerCase();
+        const found = brands.find(b => {
+          if (b.name?.trim().toLowerCase() === rawBrand) return true;
+          if (!b.name_cyrillic) return false;
+          return b.name_cyrillic
+            .split(',')
+            .some(alias => alias.trim().toLowerCase() === rawBrand);
+        });
         if (found) parsedData.brand_id = found.id;
       }
 
@@ -742,22 +762,28 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
   const openQuickAdd = (type, variantId = null) => {
     setQuickAddType(type);
     setQuickAddVariantId(variantId);
-    if (type === 'brand') setQuickAddData({ name: '' });
+    if (type === 'brand') setQuickAddData({ name: '', name_cyrillic: '' });
     if (type === 'color') setQuickAddData({ name: '', hex: '#ffffff' });
     if (type === 'size') setQuickAddData({ name: '', size_type: 'standard', sort_order: 0 });
     if (type === 'material') setQuickAddData({ name: '', sort_order: 0 });
   };
 
   const handleQuickAddSave = async () => {
-    if (quickAddType === 'brand' && !quickAddData.name?.trim()) return alert('Введіть назву бренду');
+    if (quickAddType === 'brand' && !quickAddData.name?.trim()) return alert('Введіть оригінальну назву бренду');
     if (quickAddType === 'color' && !quickAddData.name?.trim()) return alert('Введіть назву кольору');
     if (quickAddType === 'size' && !quickAddData.name?.trim()) return alert('Введіть значення розміру');
     if (quickAddType === 'material' && !quickAddData.name?.trim()) return alert('Введіть назву матеріалу');
 
     setIsQuickAdding(true);
     try {
-      let payload = { ...quickAddData };
-      if (['brand', 'color', 'size'].includes(quickAddType)) {
+      let payload = { ...quickAddData, name: quickAddData.name.trim() };
+      if (quickAddType === 'brand') {
+        payload = {
+          name: quickAddData.name.trim(),
+          name_cyrillic: quickAddData.name_cyrillic?.trim() || null,
+          slug: generateSlug(quickAddData.name.trim()),
+        };
+      } else if (['color', 'size'].includes(quickAddType)) {
         payload.slug = generateSlug(payload.name);
       }
 
@@ -886,7 +912,11 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
               <select name="brand_id" value={formData.brand_id} onChange={handleChange}
                 className="w-full border border-border/40 rounded px-3 py-2 text-sm focus:outline-none focus:border-primary bg-background text-text">
                 <option value="">— Оберіть або залиште порожнім —</option>
-                {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                {brands.map(b => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}{b.name_cyrillic ? ` (${b.name_cyrillic})` : ''}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -1135,7 +1165,31 @@ function ParsingModal({ data, groupedCategories, categories, brands, colors, siz
             </div>
             
             <div className="p-5 overflow-y-auto flex-1 min-h-0 space-y-3">
-              {(quickAddType === 'brand' || quickAddType === 'color' || quickAddType === 'material') && (
+              {quickAddType === 'brand' && (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-text-light mb-1">Оригінальна назва</label>
+                    <input
+                      type="text"
+                      placeholder="Напр.: Marc & André, Jadea"
+                      value={quickAddData.name || ''}
+                      onChange={e => setQuickAddData({ ...quickAddData, name: e.target.value })}
+                      className="w-full border border-border/40 rounded px-3 py-2 text-sm focus:border-primary focus:outline-none bg-background text-text"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-text-light mb-1">Кирилицею (для пошуку)</label>
+                    <input
+                      type="text"
+                      placeholder="Напр.: Марк Андре, Джадеа"
+                      value={quickAddData.name_cyrillic || ''}
+                      onChange={e => setQuickAddData({ ...quickAddData, name_cyrillic: e.target.value })}
+                      className="w-full border border-border/40 rounded px-3 py-2 text-sm focus:border-primary focus:outline-none bg-background text-text"
+                    />
+                  </div>
+                </>
+              )}
+              {(quickAddType === 'color' || quickAddType === 'material') && (
                 <div>
                   <label className="block text-xs font-medium text-text-light mb-1">Назва</label>
                   <input type="text" value={quickAddData.name || ''} 

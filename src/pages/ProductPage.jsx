@@ -298,14 +298,26 @@ export default function ProductPage() {
 
         {/* Right Column - Info */}
         <div className="w-full md:w-2/5 flex flex-col">
-          <p className="text-sm text-text-light uppercase tracking-wider mb-2">{getName(product.categories) || product.category || ''}</p>
-          <h1 className="text-4xl font-serif text-text mb-4">{product.name}</h1>
+          {(product.brands?.name || getName(product.categories) || product.category) && (
+            <div className="flex items-center gap-2 text-xs sm:text-sm text-text-light uppercase tracking-[0.16em] font-serif mb-2 flex-wrap">
+              {product.brands?.name && (
+                <span className="text-primary font-medium">{product.brands.name}</span>
+              )}
+              {product.brands?.name && (getName(product.categories) || product.category) && (
+                <span aria-hidden="true">·</span>
+              )}
+              {(getName(product.categories) || product.category) && (
+                <span>{getName(product.categories) || product.category}</span>
+              )}
+            </div>
+          )}
+          <h1 className="text-3xl sm:text-4xl font-serif text-text mb-4 leading-tight">{product.name}</h1>
           <div className="mb-8">
             <div className="flex items-baseline gap-3 flex-wrap">
-              <p className="text-3xl font-serif text-primary font-medium">{formatPrice(finalDisplayPrice)}</p>
+              <p className="text-3xl font-serif text-primary font-medium whitespace-nowrap">{formatPrice(finalDisplayPrice)}</p>
               {activeDiscount > 0 && (
                 <>
-                  <p className="text-xl font-serif text-text-light line-through">{formatPrice(displayPrice)}</p>
+                  <p className="text-xl font-serif text-text-light line-through whitespace-nowrap">{formatPrice(displayPrice)}</p>
                   <span className="bg-primary text-on-primary text-xs font-serif font-semibold tracking-wider px-2.5 py-1">
                     -{activeDiscount}%
                   </span>
