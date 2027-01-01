@@ -15,7 +15,7 @@ export default function Home() {
     let query = supabase
       .from('products')
       .select(`
-        *, 
+        id, name, slug, category_id, brand_id, gender, is_active, created_at, discount_percent, discount_ends_at,
         product_photos(url, is_main), 
         product_skus(article_id, is_main),
         categories(slug),

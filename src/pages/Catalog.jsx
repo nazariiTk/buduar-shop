@@ -110,7 +110,7 @@ export default function Catalog() {
       try {
         let query = supabase
           .from('products')
-          .select('*, product_photos(url, is_main), product_skus(article_id, is_main), brands(name, name_cyrillic)', { count: 'exact' })
+          .select('id, name, slug, category_id, brand_id, gender, is_active, created_at, discount_percent, discount_ends_at, product_photos(url, is_main), product_skus(article_id, is_main), brands(name, name_cyrillic)', { count: 'exact' })
           .eq('is_active', true)
           .order('created_at', { ascending: false })
           .order('id', { ascending: false })
@@ -129,7 +129,7 @@ export default function Catalog() {
             ? `,brand_id.in.(${matchedBrandIds.join(',')})`
             : '';
           query = query.or(
-            `name.ilike.%${safeSearch}%,keywords.ilike.%${safeSearch}%,base_article_code.ilike.%${safeSearch}%${brandClause}`
+            `name.ilike.%${safeSearch}%,keywords.ilike.%${safeSearch}%${brandClause}`
           );
         } else if (selectedCategory) {
           // Знаходимо всіх нащадків обраної категорії

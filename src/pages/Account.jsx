@@ -260,7 +260,7 @@ export default function Account() {
                   {sale.customer_sale_items?.map((item) => (
                     <div key={item.id} className="flex justify-between items-start text-sm py-1">
                       <span className="text-text">
-                        {`Артикул №${item.article_id}`}
+                        {`Товар №${item.article_id}`}
                       </span>
                       <span className="font-serif text-text-light whitespace-nowrap ml-4">
                         {item.quantity} × {formatPrice(item.unit_price)}

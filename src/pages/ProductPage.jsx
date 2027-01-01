@@ -47,7 +47,7 @@ export default function ProductPage() {
         // 1. Load active product with brand, category, and materials
         const { data: groupData, error: groupErr } = await supabase
           .from('products')
-          .select('*, brands(name), categories(name_uk, slug), product_materials(materials(name))')
+          .select('id, name, slug, description, category_id, brand_id, gender, is_active, created_at, care_instructions, discount_percent, discount_ends_at, brands(name), categories(name_uk, slug), product_materials(materials(name))')
           .eq('slug', slug)
           .eq('is_active', true)
           .maybeSingle();
@@ -408,20 +408,13 @@ export default function ProductPage() {
 
         {/* Права колонка — структурована інформація про товар на першому екрані */}
         <div className="md:col-span-7 flex flex-col">
-          <div className="flex items-center justify-between gap-3 flex-wrap mb-1.5">
-            {(brandName || categoryName) && (
-              <div className="flex items-center gap-2 text-xs text-text-light uppercase tracking-[0.16em] font-serif flex-wrap">
-                {brandName && <span className="text-primary font-semibold">{brandName}</span>}
-                {brandName && categoryName && <span aria-hidden="true">·</span>}
-                {categoryName && <span>{categoryName}</span>}
-              </div>
-            )}
-            {product.base_article_code && (
-              <span className="text-xs text-text-light font-mono">
-                Код: {product.base_article_code}
-              </span>
-            )}
-          </div>
+          {(brandName || categoryName) && (
+            <div className="flex items-center gap-2 text-xs text-text-light uppercase tracking-[0.16em] font-serif flex-wrap mb-1.5">
+              {brandName && <span className="text-primary font-semibold">{brandName}</span>}
+              {brandName && categoryName && <span aria-hidden="true">·</span>}
+              {categoryName && <span>{categoryName}</span>}
+            </div>
+          )}
 
           <h1 className="text-2xl sm:text-3xl font-serif text-text mb-3 leading-snug">
             {product.name}
