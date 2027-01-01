@@ -2,6 +2,7 @@ import { Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import Header from './components/Header';
 import Footer from './components/Footer';
+import ScrollToTop from './components/ScrollToTop';
 import Home from './pages/Home';
 import Catalog from './pages/Catalog';
 import Cart from './pages/Cart';
@@ -42,6 +43,7 @@ function App() {
         <meta property="og:site_name" content="БУДУАР" />
         <meta property="og:locale" content="uk_UA" />
       </Helmet>
+      <ScrollToTop />
       <Routes>
       {/* Public Routes with Header and Footer */}
       <Route element={<PublicLayout />}>
